@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">AF Mir Typerboard</string>
+    <string name="ime_service_label">AF Mir Typerboard</string>
+    <string name="ime_subtype_en_us">English (US) - AF Mir</string>
+    <string name="owner_name">Ateeq Rahman</string>
+    <string name="jazzcash_number">03701849710</string>
+    <string name="whatsapp_number">03701849710</string>
+    <string name="app_locked_banner">🔒 APP LOCK HAI - PAYMENT KARO TABHI KHULEGA</string>
+    <string name="payment_wait_banner">WAIT KARO - Ateeq Rahman Payment Check Kar Rahe Hain</string>
+    <string name="whatsapp_payment_btn">Payment Ke Baad Yahan Click Karo</string>
+    <string name="whatsapp_default_btn">WhatsApp: 03701849710</string>
+    <string name="signup_link">Naya Account Banao - SIGNUP</string>
+    <string name="forgot_link">Password Bhool Gaye? - FORGET PASSWORD</string>
+    <string name="wrong_password_error">Password Galat Hai</string>
+    <string name="password_changed_msg">Password Change Ho Gaya, Ab Login Karo</string>
+</resources>
