@@ -72,7 +72,20 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --no-configuration-cache --max-workers=2 --console=plain -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          set -o pipefail
+          if ! ./gradlew assembleDebug \
+            --no-configuration-cache \
+            --max-workers=2 \
+            --console=plain \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            -Dkotlin.compiler.execution.strategy=daemon \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            2>&1 | tee gradle-build.log; then
+            echo "=== EXACT GRADLE ERROR ==="
+            grep -n "FAILED" gradle-build.log || true
+            sed -n '/\* What went wrong:/,/BUILD FAILED/p' gradle-build.log || tail -n 60 gradle-build.log
+            exit 1
+          fi
 
       - name: Copy Final APK
         shell: bash
