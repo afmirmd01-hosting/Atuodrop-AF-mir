@@ -1,13 +1,17 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.ai.AiUiState
 import com.example.overlay.FloatingTyperboardService
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,15 +40,18 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -71,6 +78,7 @@ import com.example.data.model.PlanType
 import com.example.data.model.UserProfileDto
 import com.example.ui.components.AFMirBrandHeader
 import com.example.ui.components.AFMirTextField
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.WhatsAppSupportButton
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderSubtle
@@ -93,6 +101,9 @@ fun UnlockedHomeScreen(
     profile: UserProfileDto,
     settings: KeyboardSettings,
     uiState: UiFeedbackState,
+    aiUiState: AiUiState,
+    onGenerateAiReply: (String) -> Unit,
+    onGenerateAiShortcuts: (String) -> Unit,
     onToggleAutoDrop: () -> Unit,
     onToggleAutoNums: () -> Unit,
     onToggleAutoAlpha: () -> Unit,
@@ -112,6 +123,7 @@ fun UnlockedHomeScreen(
     var testInput by remember { mutableStateOf("") }
     var sentHistory by remember { mutableStateOf<List<String>>(emptyList()) }
     var newShortcutText by remember { mutableStateOf("") }
+    var aiTopicText by remember { mutableStateOf("") }
     var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     val isFloatingWindowRunning by FloatingTyperboardService.isRunning.collectAsState()
 
@@ -595,6 +607,175 @@ fun UnlockedHomeScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Gemini AI Smart Reply & Shortcut Pack Generator
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CardCarbon)
+                        .border(1.dp, NeonGreen.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = NeonGreen)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Gemini AI Smart Generator",
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    Text(
+                        text = "Kisi bhi topic par instant chat reply ya 5 smart shortcuts banwayein:",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    AFMirTextField(
+                        value = aiTopicText,
+                        onValueChange = { aiTopicText = it },
+                        label = "Topic likhein (e.g. Yalla Ludo attitude, Salam)",
+                        testTag = "ai_topic_input"
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onGenerateAiReply(aiTopicText) },
+                            enabled = aiUiState !is AiUiState.Loading && aiUiState !is AiUiState.Streaming,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeonGreen,
+                                contentColor = DarkOnGreen
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("ai_generate_reply_btn")
+                        ) {
+                            Text("AI Line Banao", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onGenerateAiShortcuts(aiTopicText) },
+                            enabled = aiUiState !is AiUiState.Loading && aiUiState !is AiUiState.Streaming,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("ai_generate_shortcuts_btn")
+                        ) {
+                            Text("5 Shortcuts Pack", color = NeonGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+
+                    when (aiUiState) {
+                        is AiUiState.Idle -> Unit
+                        is AiUiState.Loading -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(color = NeonGreen, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("Gemini likh raha hai...", color = TextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                        is AiUiState.Streaming -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DeepCarbon)
+                                    .padding(12.dp)
+                            ) {
+                                Text(text = aiUiState.text, color = TextPrimary, fontSize = 13.sp)
+                            }
+                        }
+                        is AiUiState.Error -> {
+                            ErrorBanner(aiUiState.message)
+                        }
+                        is AiUiState.Success -> {
+                            if (aiUiState.singleText.isNotBlank()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(DeepEmerald.copy(alpha = 0.5f))
+                                        .border(1.dp, NeonGreen.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(text = aiUiState.singleText, color = TextPrimary, fontSize = 14.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("Gemini Reply", aiUiState.singleText))
+                                                Toast.makeText(context, "Copied!", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.height(40.dp)
+                                        ) {
+                                            Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = NeonGreen, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Copy", color = NeonGreen, fontSize = 12.sp)
+                                        }
+                                        Button(
+                                            onClick = { onAddShortcut(aiUiState.singleText) },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = NeonGreen,
+                                                contentColor = DarkOnGreen
+                                            ),
+                                            modifier = Modifier.height(40.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Shortcut Me Save", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            if (aiUiState.shortcuts.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    aiUiState.shortcuts.forEach { item ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(DeepCarbon)
+                                                .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = item,
+                                                color = TextPrimary,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                            )
+                                            IconButton(
+                                                onClick = { onAddShortcut(item) },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Add,
+                                                    contentDescription = "Add AI Shortcut",
+                                                    tint = NeonGreen
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

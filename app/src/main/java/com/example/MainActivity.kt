@@ -35,6 +35,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.ai.configureAppCheck
 import com.example.data.local.SessionPreferences
 import com.example.data.model.AppAuthDestination
 import com.example.data.model.PlanType
@@ -78,6 +79,7 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             AFMirTyperboardTheme {
@@ -188,6 +190,7 @@ private fun AuthenticatedAppRoot(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val keyboardSettings by viewModel.keyboardSettings.collectAsStateWithLifecycle()
     val adminData by viewModel.adminData.collectAsStateWithLifecycle()
+    val aiUiState by viewModel.aiUiState.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshImeSystemStatus(context)
@@ -258,6 +261,9 @@ private fun AuthenticatedAppRoot(
                 profile = dest.profile,
                 settings = keyboardSettings,
                 uiState = uiState,
+                aiUiState = aiUiState,
+                onGenerateAiReply = { prompt -> viewModel.generateAiReply(prompt) },
+                onGenerateAiShortcuts = { topic -> viewModel.generateAiShortcuts(topic) },
                 onToggleAutoDrop = { viewModel.toggleAutoDrop() },
                 onToggleAutoNums = { viewModel.toggleAutoNums() },
                 onToggleAutoAlpha = { viewModel.toggleAutoAlpha() },

@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
@@ -80,9 +81,7 @@ private val DIGIT_KEYS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"
 private val ROW1_KEYS = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
 private val ROW2_KEYS = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
 private val ROW3_KEYS = listOf("z", "x", "c", "v", "b", "n", "m")
-private val SYM1_KEYS = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
-private val SYM2_KEYS = listOf("*", "\"", "'", ":", ";", "!", "?", "~", "=")
-private val SYM3_KEYS = listOf("✦", "%", "^", "[", "]", "{", "}")
+private val QUICK_PUNCT_KEYS = listOf("!", "?", "#", "&", "@", ":")
 private val IPHONE_EMOJIS = listOf("✨", "🔥", "❤️", "😂", "💀", "🤍", "👑", "🦋", "⚡", "💎", "🌹", "🫶", "🥺", "😎", "🎉", "🥂")
 private val KEY_SHAPE = RoundedCornerShape(8.dp)
 
@@ -277,7 +276,8 @@ private fun UnlockedKeyboardLayout(
     onSpace: () -> Unit
 ) {
     var shiftMode by remember { mutableStateOf(ShiftMode.OFF) }
-    var symbolLayer by remember { mutableStateOf(false) }
+    var numpadLayer by remember { mutableStateOf(false) }
+    var showQuickPunctuation by remember { mutableStateOf(false) }
     var showShortcutsBar by remember { mutableStateOf(false) }
     val selectedGap = remember(settings.gapSeconds) { GapOption.fromSeconds(settings.gapSeconds) }
 
@@ -562,25 +562,28 @@ private fun UnlockedKeyboardLayout(
             }
         }
 
-        // Permanent Number Row (1-0) - Instant Touch-Down
         val numsActive = settings.autoDrop && settings.autoNums && !settings.simpleType
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            DIGIT_KEYS.forEach { digit ->
-                InstantKeyCap(
-                    label = digit,
-                    modifier = Modifier.weight(1f),
-                    height = 38.dp,
-                    background = if (numsActive) DeepEmerald else KeySurface,
-                    textColor = if (numsActive) NeonGreen else TextPrimary,
-                    onPressDown = { onCharKey(digit) }
-                )
-            }
-        }
+        val symsActive = settings.autoDrop && settings.autoSymbols && !settings.simpleType
+        val wordsActive = settings.autoDrop && settings.autoWords && !settings.simpleType
 
-        if (!symbolLayer) {
+        if (!numpadLayer) {
+            // Permanent Number Row (1-0) - Instant Touch-Down
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DIGIT_KEYS.forEach { digit ->
+                    InstantKeyCap(
+                        label = digit,
+                        modifier = Modifier.weight(1f),
+                        height = 38.dp,
+                        background = if (numsActive) DeepEmerald else KeySurface,
+                        textColor = if (numsActive) NeonGreen else TextPrimary,
+                        onPressDown = { onCharKey(digit) }
+                    )
+                }
+            }
+
             // QWERTY Row 1
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -677,53 +680,264 @@ private fun UnlockedKeyboardLayout(
                     )
                 }
             }
-        } else {
-            // Symbols Layer 1
+
+            // Bottom Row: ?123 | Globe | , | SPACE (AF Mir Typerboard) | . | Instant SEND / Enter
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SYM1_KEYS.forEach { s ->
-                    InstantKeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) {
-                        onCharKey(s)
-                    }
-                }
-            }
-            // Symbols Layer 2
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SYM2_KEYS.forEach { s ->
-                    InstantKeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) {
-                        onCharKey(s)
-                    }
-                }
-            }
-            // Symbols Layer 3
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 InstantKeyCap(
-                    label = "ABC",
-                    modifier = Modifier.weight(1.45f),
+                    label = "?123",
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .testTag("ime_numpad_toggle_btn"),
                     height = 44.dp,
                     background = KeySpecialSurface,
                     fontSize = 12.sp
-                ) { symbolLayer = false }
+                ) {
+                    numpadLayer = true
+                    showQuickPunctuation = false
+                }
 
-                SYM3_KEYS.forEach { s ->
-                    InstantKeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) {
-                        onCharKey(s)
+                if (showSwitchImeKey) {
+                    InstantIconKey(
+                        modifier = Modifier.weight(0.95f),
+                        height = 44.dp,
+                        background = KeySpecialSurface,
+                        onPressDown = onSwitchIme
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Language,
+                            contentDescription = "Switch Keyboard",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
-                RepeatableIconKey(
-                    modifier = Modifier.weight(1.45f),
+                InstantKeyCap(
+                    label = ",",
+                    modifier = Modifier.weight(0.8f),
                     height = 44.dp,
+                    background = KeySpecialSurface
+                ) { onCharKey(",") }
+
+                InstantKeyCap(
+                    label = if (wordsActive) "SPACE • AUTO SEND" else "AF Mir Typerboard",
+                    modifier = Modifier.weight(3.4f),
+                    height = 44.dp,
+                    background = if (wordsActive) DeepEmerald else KeySurface,
+                    textColor = if (wordsActive) NeonGreen else TextSecondary,
+                    fontSize = 11.sp,
+                    onPressDown = onSpace
+                )
+
+                InstantKeyCap(
+                    label = ".",
+                    modifier = Modifier.weight(0.8f),
+                    height = 44.dp,
+                    background = KeySpecialSurface
+                ) { onCharKey(".") }
+
+                // Instant Zero-Delay Green SEND / Enter Button
+                InstantSendKey(
+                    modifier = Modifier
+                        .weight(1.6f)
+                        .testTag("ime_send_btn"),
+                    onPressDown = onSendClick
+                )
+            }
+        } else {
+            // Optional single-row punctuation strip toggled via !?#&
+            if (showQuickPunctuation) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    QUICK_PUNCT_KEYS.forEach { sym ->
+                        InstantKeyCap(
+                            label = sym,
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                            background = if (symsActive) DeepEmerald else KeySpecialSurface,
+                            textColor = if (symsActive) NeonGreen else TextPrimary,
+                            fontSize = 16.sp,
+                            onPressDown = { onCharKey(sym) }
+                        )
+                    }
+                }
+            }
+
+            val numBg = if (numsActive) DeepEmerald else KeySurface
+            val numFg = if (numsActive) NeonGreen else TextPrimary
+            val opBg = if (symsActive) DeepEmerald else KeySpecialSurface
+            val opFg = if (symsActive) NeonGreen else TextPrimary
+            val numpadKeyHeight = 48.dp
+
+            // Numpad Row 1: ( | ) | 1 | 2 | 3 | %
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                InstantKeyCap(
+                    label = "(",
+                    modifier = Modifier.weight(1f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 18.sp
+                ) { onCharKey("(") }
+                InstantKeyCap(
+                    label = ")",
+                    modifier = Modifier.weight(1f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 18.sp
+                ) { onCharKey(")") }
+                InstantKeyCap(
+                    label = "1",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("1") }
+                InstantKeyCap(
+                    label = "2",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("2") }
+                InstantKeyCap(
+                    label = "3",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("3") }
+                InstantKeyCap(
+                    label = "%",
+                    modifier = Modifier.weight(1.25f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 18.sp
+                ) { onCharKey("%") }
+            }
+
+            // Numpad Row 2: + | - | 4 | 5 | 6 | space
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                InstantKeyCap(
+                    label = "+",
+                    modifier = Modifier.weight(1f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 20.sp
+                ) { onCharKey("+") }
+                InstantKeyCap(
+                    label = "-",
+                    modifier = Modifier.weight(1f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 20.sp
+                ) { onCharKey("-") }
+                InstantKeyCap(
+                    label = "4",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("4") }
+                InstantKeyCap(
+                    label = "5",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("5") }
+                InstantKeyCap(
+                    label = "6",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("6") }
+                InstantKeyCap(
+                    label = "space",
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .testTag("ime_numpad_space_btn"),
+                    height = numpadKeyHeight,
+                    background = if (wordsActive) DeepEmerald else KeySpecialSurface,
+                    textColor = if (wordsActive) NeonGreen else TextPrimary,
+                    fontSize = 13.sp,
+                    onPressDown = onSpace
+                )
+            }
+
+            // Numpad Row 3: * | / | 7 | 8 | 9 | Backspace
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                InstantKeyCap(
+                    label = "*",
+                    modifier = Modifier.weight(1f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 20.sp
+                ) { onCharKey("*") }
+                InstantKeyCap(
+                    label = "/",
+                    modifier = Modifier.weight(1f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 18.sp
+                ) { onCharKey("/") }
+                InstantKeyCap(
+                    label = "7",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("7") }
+                InstantKeyCap(
+                    label = "8",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("8") }
+                InstantKeyCap(
+                    label = "9",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("9") }
+                RepeatableIconKey(
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .testTag("ime_numpad_backspace_btn"),
+                    height = numpadKeyHeight,
                     background = KeySpecialSurface,
                     onTick = onBackspace
                 ) {
@@ -735,70 +949,83 @@ private fun UnlockedKeyboardLayout(
                     )
                 }
             }
-        }
 
-        // Bottom Row: ?123 | Globe | , | SPACE (AF Mir Typerboard) | . | Instant SEND / Enter
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            InstantKeyCap(
-                label = if (symbolLayer) "ABC" else "?123",
-                modifier = Modifier.weight(1.25f),
-                height = 44.dp,
-                background = KeySpecialSurface,
-                fontSize = 12.sp
-            ) { symbolLayer = !symbolLayer }
-
-            if (showSwitchImeKey) {
-                InstantIconKey(
-                    modifier = Modifier.weight(0.95f),
-                    height = 44.dp,
+            // Numpad Row 4: ABC | , | !?#& | 0 | = | . | Enter/Send
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                InstantKeyCap(
+                    label = "ABC",
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .testTag("ime_abc_btn"),
+                    height = numpadKeyHeight,
                     background = KeySpecialSurface,
-                    onPressDown = onSwitchIme
+                    fontSize = 13.sp
+                ) {
+                    numpadLayer = false
+                    showQuickPunctuation = false
+                }
+                InstantKeyCap(
+                    label = ",",
+                    modifier = Modifier.weight(0.85f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 20.sp
+                ) { onCharKey(",") }
+                InstantKeyCap(
+                    label = "!?#&",
+                    modifier = Modifier
+                        .weight(1.65f)
+                        .testTag("ime_quick_punct_btn"),
+                    height = numpadKeyHeight,
+                    background = if (showQuickPunctuation) DeepEmerald else KeySpecialSurface,
+                    textColor = if (showQuickPunctuation) NeonGreen else TextPrimary,
+                    fontSize = 14.sp
+                ) { showQuickPunctuation = !showQuickPunctuation }
+                InstantKeyCap(
+                    label = "0",
+                    modifier = Modifier.weight(1.65f),
+                    height = numpadKeyHeight,
+                    background = numBg,
+                    textColor = numFg,
+                    fontSize = 21.sp
+                ) { onCharKey("0") }
+                InstantKeyCap(
+                    label = "=",
+                    modifier = Modifier.weight(0.825f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 18.sp
+                ) { onCharKey("=") }
+                InstantKeyCap(
+                    label = ".",
+                    modifier = Modifier.weight(0.825f),
+                    height = numpadKeyHeight,
+                    background = opBg,
+                    textColor = opFg,
+                    fontSize = 20.sp
+                ) { onCharKey(".") }
+                InstantIconKey(
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .testTag("ime_numpad_send_btn"),
+                    height = numpadKeyHeight,
+                    background = NeonGreen,
+                    onPressDown = onSendClick
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Language,
-                        contentDescription = "Switch Keyboard",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
+                        contentDescription = "Send",
+                        tint = DarkOnGreen,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
-
-            InstantKeyCap(
-                label = ",",
-                modifier = Modifier.weight(0.8f),
-                height = 44.dp,
-                background = KeySpecialSurface
-            ) { onCharKey(",") }
-
-            val wordsActive = settings.autoDrop && settings.autoWords && !settings.simpleType
-            InstantKeyCap(
-                label = if (wordsActive) "SPACE • AUTO SEND" else "AF Mir Typerboard",
-                modifier = Modifier.weight(3.4f),
-                height = 44.dp,
-                background = if (wordsActive) DeepEmerald else KeySurface,
-                textColor = if (wordsActive) NeonGreen else TextSecondary,
-                fontSize = 11.sp,
-                onPressDown = onSpace
-            )
-
-            InstantKeyCap(
-                label = ".",
-                modifier = Modifier.weight(0.8f),
-                height = 44.dp,
-                background = KeySpecialSurface
-            ) { onCharKey(".") }
-
-            // Instant Zero-Delay Green SEND / Enter Button
-            InstantSendKey(
-                modifier = Modifier
-                    .weight(1.6f)
-                    .testTag("ime_send_btn"),
-                onPressDown = onSendClick
-            )
         }
     }
 }

@@ -7,6 +7,8 @@ import android.view.inputmethod.InputMethodManager
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiUiState
+import com.example.ai.TyperboardAiAssistant
 import com.example.data.model.AppAuthDestination
 import com.example.data.model.GapOption
 import com.example.data.model.KeyboardSettings
@@ -16,6 +18,7 @@ import com.example.data.remote.friendlyFirestoreMessage
 import com.example.data.repository.AdminDashboardData
 import com.example.data.repository.TyperboardRepository
 import com.example.ime.AFMirInputMethodService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +48,11 @@ class AppViewModel(
 
     private val _uiState = MutableStateFlow(UiFeedbackState())
     val uiState: StateFlow<UiFeedbackState> = _uiState.asStateFlow()
+
+    private val aiAssistant = TyperboardAiAssistant()
+
+    private val _aiUiState = MutableStateFlow<AiUiState>(AiUiState.Idle)
+    val aiUiState: StateFlow<AiUiState> = _aiUiState.asStateFlow()
 
     private val _adminData = MutableStateFlow<AdminDashboardData?>(null)
     val adminData: StateFlow<AdminDashboardData?> = _adminData.asStateFlow()
@@ -240,6 +248,49 @@ class AppViewModel(
     fun removeShortcut(text: String) {
         repository.prefs.updateKeyboardSettings { current ->
             current.copy(shortcuts = current.shortcuts.filterNot { it == text })
+        }
+    }
+
+    // ==================== GEMINI AI ASSISTANT ====================
+
+    fun generateAiReply(prompt: String) {
+        viewModelScope.launch {
+            _aiUiState.value = AiUiState.Loading
+            try {
+                val result = aiAssistant.streamSingleLine(
+                    prompt = prompt,
+                    onLoading = { _aiUiState.value = AiUiState.Loading },
+                    onChunk = { partial -> _aiUiState.value = AiUiState.Streaming(partial) }
+                )
+                result.onSuccess { finalLine ->
+                    _aiUiState.value = AiUiState.Success(singleText = finalLine)
+                }.onFailure { err ->
+                    _aiUiState.value = AiUiState.Error(
+                        err.localizedMessage ?: "Gemini response generate nahi ho saka."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+    }
+
+    fun generateAiShortcuts(topic: String) {
+        viewModelScope.launch {
+            _aiUiState.value = AiUiState.Loading
+            try {
+                aiAssistant.generateShortcutPack(topic)
+                    .onSuccess { items ->
+                        _aiUiState.value = AiUiState.Success(shortcuts = items)
+                    }
+                    .onFailure { err ->
+                        _aiUiState.value = AiUiState.Error(
+                            err.localizedMessage ?: "AI shortcuts generate nahi ho sake."
+                        )
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            }
         }
     }
 
