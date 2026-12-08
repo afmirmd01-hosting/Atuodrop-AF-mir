@@ -23,14 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.KeyboardCapslock
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.North
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -49,19 +47,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.GapOption
 import com.example.data.model.KeyboardSettings
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.AlertRedContainer
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CardCarbon
 import com.example.ui.theme.DarkOnGreen
-import com.example.ui.theme.DeepCarbon
 import com.example.ui.theme.DeepEmerald
 import com.example.ui.theme.JetBrainsMonoFont
 import com.example.ui.theme.KeySpecialSurface
@@ -89,23 +84,13 @@ private val KEY_SHAPE = RoundedCornerShape(8.dp)
 fun AFMirImeKeyboardRoot(
     isUnlocked: Boolean,
     settings: KeyboardSettings,
+    isFloatingWindowRunning: Boolean,
     statusBanner: String?,
     showSwitchImeKey: Boolean,
     onOpenApp: () -> Unit,
     onSwitchIme: () -> Unit,
-    onToggleAutoDrop: () -> Unit,
-    onToggleAutoNums: () -> Unit,
-    onToggleAutoAlpha: () -> Unit,
-    onToggleAutoWords: () -> Unit,
-    onToggleAutoSymbols: () -> Unit,
-    onToggleIphoneDrop: () -> Unit,
-    onToggleIphoneEmoji: () -> Unit,
-    onToggleSimpleType: () -> Unit,
-    onSelectGap: (GapOption) -> Unit,
-    onShortcutClick: (String) -> Unit,
+    onToggleWindow: () -> Unit,
     onEmojiKey: (String) -> Unit,
-    onRestartClick: () -> Unit,
-    onLogoutClick: () -> Unit,
     onSendClick: () -> Unit,
     onCharKey: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -126,22 +111,12 @@ fun AFMirImeKeyboardRoot(
         } else {
             UnlockedKeyboardLayout(
                 settings = settings,
+                isFloatingWindowRunning = isFloatingWindowRunning,
                 statusBanner = statusBanner,
                 showSwitchImeKey = showSwitchImeKey,
                 onSwitchIme = onSwitchIme,
-                onToggleAutoDrop = onToggleAutoDrop,
-                onToggleAutoNums = onToggleAutoNums,
-                onToggleAutoAlpha = onToggleAutoAlpha,
-                onToggleAutoWords = onToggleAutoWords,
-                onToggleAutoSymbols = onToggleAutoSymbols,
-                onToggleIphoneDrop = onToggleIphoneDrop,
-                onToggleIphoneEmoji = onToggleIphoneEmoji,
-                onToggleSimpleType = onToggleSimpleType,
-                onSelectGap = onSelectGap,
-                onShortcutClick = onShortcutClick,
+                onToggleWindow = onToggleWindow,
                 onEmojiKey = onEmojiKey,
-                onRestartClick = onRestartClick,
-                onLogoutClick = onLogoutClick,
                 onSendClick = onSendClick,
                 onCharKey = onCharKey,
                 onBackspace = onBackspace,
@@ -254,22 +229,12 @@ private fun LockedKeyboardOverlay(
 @Composable
 private fun UnlockedKeyboardLayout(
     settings: KeyboardSettings,
+    isFloatingWindowRunning: Boolean,
     statusBanner: String?,
     showSwitchImeKey: Boolean,
     onSwitchIme: () -> Unit,
-    onToggleAutoDrop: () -> Unit,
-    onToggleAutoNums: () -> Unit,
-    onToggleAutoAlpha: () -> Unit,
-    onToggleAutoWords: () -> Unit,
-    onToggleAutoSymbols: () -> Unit,
-    onToggleIphoneDrop: () -> Unit,
-    onToggleIphoneEmoji: () -> Unit,
-    onToggleSimpleType: () -> Unit,
-    onSelectGap: (GapOption) -> Unit,
-    onShortcutClick: (String) -> Unit,
+    onToggleWindow: () -> Unit,
     onEmojiKey: (String) -> Unit,
-    onRestartClick: () -> Unit,
-    onLogoutClick: () -> Unit,
     onSendClick: () -> Unit,
     onCharKey: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -278,8 +243,6 @@ private fun UnlockedKeyboardLayout(
     var shiftMode by remember { mutableStateOf(ShiftMode.OFF) }
     var numpadLayer by remember { mutableStateOf(false) }
     var showQuickPunctuation by remember { mutableStateOf(false) }
-    var showShortcutsBar by remember { mutableStateOf(false) }
-    val selectedGap = remember(settings.gapSeconds) { GapOption.fromSeconds(settings.gapSeconds) }
 
     Column(
         modifier = Modifier
@@ -307,236 +270,46 @@ private fun UnlockedKeyboardLayout(
             }
         }
 
-        // Control Row 1: AUTO DROP Master + Sub-modes + iPhone Drop + Simple Type
+        // Top Bar: Only the Floating Window button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ImeToggleChip(
-                label = if (settings.autoDrop) "AUTO DROP ON" else "AUTO DROP",
-                active = settings.autoDrop,
-                activeColor = NeonGreen,
-                onClick = onToggleAutoDrop,
-                tag = "ime_toggle_auto_drop"
-            )
-            ImeToggleChip(
-                label = "NUMS",
-                active = settings.autoNums,
-                dimmed = !settings.autoDrop || settings.simpleType,
-                activeColor = NeonGreen,
-                onClick = onToggleAutoNums,
-                tag = "ime_toggle_auto_nums"
-            )
-            ImeToggleChip(
-                label = "ALPHA",
-                active = settings.autoAlpha,
-                dimmed = !settings.autoDrop || settings.simpleType,
-                activeColor = NeonGreen,
-                onClick = onToggleAutoAlpha,
-                tag = "ime_toggle_auto_alpha"
-            )
-            ImeToggleChip(
-                label = "WORDS",
-                active = settings.autoWords,
-                dimmed = !settings.autoDrop || settings.simpleType,
-                activeColor = NeonGreen,
-                onClick = onToggleAutoWords,
-                tag = "ime_toggle_auto_words"
-            )
-            ImeToggleChip(
-                label = "SYM",
-                active = settings.autoSymbols,
-                dimmed = !settings.autoDrop || settings.simpleType,
-                activeColor = NeonGreen,
-                onClick = onToggleAutoSymbols,
-                tag = "ime_toggle_auto_symbols"
-            )
-            ImeToggleChip(
-                label = "✦ iPhone Drop",
-                active = settings.iphoneDrop && !settings.simpleType,
-                activeColor = NeonGreen,
-                onClick = onToggleIphoneDrop,
-                tag = "ime_toggle_iphone_drop"
-            )
-            ImeToggleChip(
-                label = "✨ iPhone Emoji",
-                active = settings.iphoneEmoji && !settings.simpleType,
-                activeColor = NeonGreen,
-                onClick = onToggleIphoneEmoji,
-                tag = "ime_toggle_iphone_emoji"
-            )
-            ImeToggleChip(
-                label = "SIMPLE TYPE",
-                active = settings.simpleType,
-                activeColor = NeonGreen,
-                onClick = onToggleSimpleType,
-                tag = "ime_toggle_simple_type"
-            )
-        }
-
-        // Control Row 2: GAP speeds + Shortcuts + Restart + Logout
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GapOption.entries.forEach { gap ->
-                val isSelected = selectedGap == gap
-                Box(
-                    modifier = Modifier
-                        .clip(KEY_SHAPE)
-                        .background(if (isSelected) NeonGreen else DeepCarbon)
-                        .border(
-                            width = 1.dp,
-                            color = if (isSelected) NeonGreen else BorderSubtle,
-                            shape = KEY_SHAPE
-                        )
-                        .clickable { onSelectGap(gap) }
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                        .testTag("ime_gap_${gap.label}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = gap.label,
-                        color = if (isSelected) DarkOnGreen else TextSecondary,
-                        fontFamily = JetBrainsMonoFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(2.dp))
-
             Box(
                 modifier = Modifier
                     .clip(KEY_SHAPE)
-                    .background(if (showShortcutsBar) DeepEmerald else CardCarbon)
+                    .background(if (isFloatingWindowRunning) NeonGreen else CardCarbon)
                     .border(
-                        1.dp,
-                        if (showShortcutsBar) NeonGreen else BorderSubtle,
-                        KEY_SHAPE
+                        width = 1.dp,
+                        color = if (isFloatingWindowRunning) NeonGreen else BorderSubtle,
+                        shape = KEY_SHAPE
                     )
-                    .clickable { showShortcutsBar = !showShortcutsBar }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                    .testTag("ime_shortcuts_toggle"),
+                    .clickable(onClick = onToggleWindow)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("ime_window_btn"),
                 contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = "Shortcuts",
-                        tint = NeonGreen,
-                        modifier = Modifier.size(13.dp)
+                        imageVector = Icons.Filled.Layers,
+                        contentDescription = "Floating Window",
+                        tint = if (isFloatingWindowRunning) DarkOnGreen else NeonGreen,
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(Modifier.width(2.dp))
                     Text(
-                        text = "Shortcuts",
-                        color = TextPrimary,
-                        fontFamily = SpaceGroteskFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(KEY_SHAPE)
-                    .background(CardCarbon)
-                    .border(1.dp, BorderSubtle, KEY_SHAPE)
-                    .clickable { onRestartClick() }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                    .testTag("ime_restart_btn"),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "Restart Keyboard",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = "Restart",
-                        color = TextPrimary,
-                        fontFamily = SpaceGroteskFont,
-                        fontSize = 10.sp
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(KEY_SHAPE)
-                    .background(AlertRedContainer)
-                    .border(1.dp, AlertRed.copy(alpha = 0.5f), KEY_SHAPE)
-                    .clickable { onLogoutClick() }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                    .testTag("ime_logout_btn"),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = "Logout",
-                        tint = AlertRed,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = "Logout",
-                        color = AlertRed,
+                        text = if (isFloatingWindowRunning) "Window ON" else "Window",
+                        color = if (isFloatingWindowRunning) DarkOnGreen else TextPrimary,
                         fontFamily = SpaceGroteskFont,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp
-                    )
-                }
-            }
-        }
-
-        if (showShortcutsBar) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (settings.shortcuts.isEmpty()) {
-                    Text(
-                        text = "App me ja kar shortcuts add karein",
-                        color = TextSecondary,
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        maxLines = 1
                     )
-                } else {
-                    settings.shortcuts.forEach { shortcut ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(DeepEmerald)
-                                .border(1.dp, NeonGreen.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                .clickable { onShortcutClick(shortcut) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = shortcut,
-                                color = TextPrimary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -1027,52 +800,6 @@ private fun UnlockedKeyboardLayout(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ImeToggleChip(
-    label: String,
-    active: Boolean,
-    activeColor: Color,
-    onClick: () -> Unit,
-    tag: String,
-    dimmed: Boolean = false
-) {
-    val bgColor = when {
-        active && !dimmed -> activeColor
-        active && dimmed -> DeepEmerald.copy(alpha = 0.7f)
-        else -> CardCarbon
-    }
-    val borderColor = when {
-        active && !dimmed -> activeColor
-        active && dimmed -> activeColor.copy(alpha = 0.4f)
-        else -> BorderSubtle
-    }
-    val txtColor = when {
-        active && !dimmed -> DarkOnGreen
-        active && dimmed -> activeColor.copy(alpha = 0.75f)
-        else -> TextSecondary
-    }
-
-    Box(
-        modifier = Modifier
-            .clip(KEY_SHAPE)
-            .background(bgColor)
-            .border(1.dp, borderColor, KEY_SHAPE)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp)
-            .testTag(tag),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = txtColor,
-            fontFamily = SpaceGroteskFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
-            maxLines = 1
-        )
     }
 }
 

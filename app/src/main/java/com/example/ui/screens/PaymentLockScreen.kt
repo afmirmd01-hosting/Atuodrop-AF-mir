@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -30,8 +32,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.data.model.PaymentDto
 import com.example.data.model.PlanType
 import com.example.data.model.UserProfileDto
@@ -111,6 +116,7 @@ fun PaymentLockScreen(
     var screenshotBase64 by remember { mutableStateOf("") }
     var screenshotProcessing by remember { mutableStateOf(false) }
     var screenshotError by remember { mutableStateOf<String?>(null) }
+    var showPaymentAccountDialog by remember { mutableStateOf(false) }
 
     val screenshotPreview = remember(screenshotBase64) {
         decodeBase64ToImageBitmap(screenshotBase64)
@@ -335,56 +341,40 @@ fun PaymentLockScreen(
                     }
                 }
 
-                // JazzCash Account Details Box
+                // Clickable Online Payment Account Card & Button
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(DeepEmerald.copy(alpha = 0.55f))
-                        .border(1.dp, NeonGreen.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                        .background(DeepEmerald.copy(alpha = 0.6f))
+                        .border(1.5.dp, NeonGreen.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                        .clickable { showPaymentAccountDialog = true }
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.AccountBalanceWallet,
-                            contentDescription = "JazzCash",
-                            tint = NeonGreen
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "JazzCash Payment Account",
-                            fontFamily = SpaceGroteskFont,
-                            fontWeight = FontWeight.Bold,
-                            color = NeonGreen,
-                            fontSize = 15.sp
-                        )
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text(
-                                text = "JazzCash: 03701849710 - Ateeq Rahman",
-                                color = TextPrimary,
-                                fontFamily = JetBrainsMonoFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.AccountBalanceWallet,
+                                contentDescription = "Online Payment Account",
+                                tint = NeonGreen
                             )
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Selected Amount: Rs.${selectedPlan.priceRs}",
+                                text = "Online Payment Account",
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
                                 color = NeonGreen,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 15.sp
                             )
                         }
                         IconButton(
                             onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("JazzCash", "03701849710"))
-                                Toast.makeText(context, "03701849710 Copied!", Toast.LENGTH_SHORT).show()
+                                copyAccountNumber(context, "03701849710")
                             }
                         ) {
                             Icon(
@@ -393,6 +383,48 @@ fun PaymentLockScreen(
                                 tint = NeonGreen
                             )
                         }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "JazzCash / Raast: 03701849710",
+                            color = TextPrimary,
+                            fontFamily = JetBrainsMonoFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "Account Name: Ateeq Rahman  •  Amount: Rs.${selectedPlan.priceRs}",
+                            color = NeonGreen,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Button(
+                        onClick = { showPaymentAccountDialog = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonGreen,
+                            contentColor = DarkOnGreen
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("payment_open_account_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Payment Karein (Account Kholo)",
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
                     }
                 }
 
@@ -560,16 +592,304 @@ fun PaymentLockScreen(
                             CircularProgressIndicator(color = DarkOnGreen, modifier = Modifier.size(22.dp))
                         } else {
                             Text(
-                                text = "PAY",
+                                text = "PAY / SUBMIT PAYMENT",
                                 fontFamily = SpaceGroteskFont,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
+                                fontSize = 15.sp
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showPaymentAccountDialog) {
+        OnlinePaymentAccountDialog(
+            plan = selectedPlan,
+            onDismiss = { showPaymentAccountDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun OnlinePaymentAccountDialog(
+    plan: PlanType,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(CardCarbon)
+                .border(1.5.dp, NeonGreen.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = NeonGreen
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Online Pay Account",
+                        color = TextPrimary,
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .testTag("payment_account_close_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = TextSecondary
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DeepEmerald.copy(alpha = 0.65f))
+                    .border(1.dp, NeonGreen.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Plan: ${plan.title}",
+                    color = NeonGreen,
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = "Name: Ateeq Rahman",
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "03701849710",
+                        color = TextPrimary,
+                        fontFamily = JetBrainsMonoFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                    OutlinedButton(
+                        onClick = { copyAccountNumber(context, "03701849710") },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .testTag("payment_dialog_copy_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = "Copy Number",
+                            tint = NeonGreen,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("Copy", color = NeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text(
+                    text = "Amount bhejein: Rs.${plan.priceRs}",
+                    color = WarningAmber,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+
+            Text(
+                text = "App select karein (Number khud copy ho jayega):",
+                color = TextSecondary,
+                fontSize = 12.sp
+            )
+
+            Button(
+                onClick = {
+                    launchPaymentWallet(
+                        context = context,
+                        packageName = "com.techlogix.mobilinkcustomer",
+                        appName = "JazzCash"
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NeonGreen,
+                    contentColor = DarkOnGreen
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("payment_open_jazzcash_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("JazzCash App Kholo (Pay Online)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    launchPaymentWallet(
+                        context = context,
+                        packageName = "pk.com.telenor.phoenix",
+                        appName = "Easypaisa"
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("payment_open_easypaisa_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = NeonGreen,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Easypaisa App Kholo (Raast Pay)", color = NeonGreen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        launchPaymentWallet(
+                            context = context,
+                            packageName = "com.nayapay.app",
+                            appName = "NayaPay"
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("payment_open_nayapay_btn")
+                ) {
+                    Text("NayaPay", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        launchPaymentWallet(
+                            context = context,
+                            packageName = "com.sadapay.app",
+                            appName = "SadaPay"
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("payment_open_sadapay_btn")
+                ) {
+                    Text("SadaPay", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    copyAccountNumber(context, "03701849710")
+                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:*786%23")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(dialIntent) }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .testTag("payment_dial_786_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Call,
+                    contentDescription = null,
+                    tint = WarningAmber,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("*786# Dial Karo (JazzCash USSD)", color = WarningAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ElevatedCarbon,
+                    contentColor = NeonGreen
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .testTag("payment_dialog_done_btn")
+            ) {
+                Text("Payment Bhej Di • Screenshot Lagayein ✓", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+private fun copyAccountNumber(context: Context, number: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("JazzCash", number))
+    Toast.makeText(context, "$number Copied!", Toast.LENGTH_SHORT).show()
+}
+
+private fun launchPaymentWallet(context: Context, packageName: String, appName: String) {
+    copyAccountNumber(context, "03701849710")
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+    if (launchIntent != null) {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Toast.makeText(
+            context,
+            "03701849710 copy ho gaya! $appName me bhejein",
+            Toast.LENGTH_LONG
+        ).show()
+        runCatching { context.startActivity(launchIntent) }
+    } else {
+        val playStoreIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        Toast.makeText(
+            context,
+            "03701849710 copy ho gaya! $appName app install karein ya kisi bhi bank app se pay karein",
+            Toast.LENGTH_LONG
+        ).show()
+        runCatching { context.startActivity(playStoreIntent) }
     }
 }
 
