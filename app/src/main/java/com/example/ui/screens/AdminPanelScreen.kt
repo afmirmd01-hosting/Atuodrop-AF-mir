@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +26,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.LockReset
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -50,11 +51,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.data.model.PaymentDto
+import com.example.util.decodeBase64ToImageBitmap
 import com.example.data.model.PlanType
 import com.example.data.model.UserDeviceDto
 import com.example.data.model.UserProfileDto
@@ -64,6 +68,7 @@ import com.example.ui.components.AFMirTextField
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.SuccessBanner
 import com.example.ui.components.WhatsAppSupportButton
+import com.example.ui.components.formatFirestoreTimestamp
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.AlertRedContainer
 import com.example.ui.theme.BorderSubtle
@@ -92,7 +97,7 @@ fun AdminPanelScreen(
     onChangePlan: (UserProfileDto, PlanType) -> Unit,
     onToggleBlock: (UserProfileDto) -> Unit,
     onDeleteDevice: (String) -> Unit,
-    onResetPassword: (String, String) -> Unit,
+    onSwitchToKeyboard: () -> Unit,
     onLogout: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -102,7 +107,10 @@ fun AdminPanelScreen(
     val filteredUsers = remember(adminData, searchQuery) {
         val list = adminData?.profiles.orEmpty()
         if (searchQuery.isBlank()) list
-        else list.filter { it.email.contains(searchQuery.trim(), ignoreCase = true) }
+        else list.filter {
+            it.email.contains(searchQuery.trim(), ignoreCase = true) ||
+                it.displayName.contains(searchQuery.trim(), ignoreCase = true)
+        }
     }
     val devicesByUser = remember(adminData) {
         adminData?.devices.orEmpty().groupBy { it.userId }
@@ -115,6 +123,12 @@ fun AdminPanelScreen(
                 subtitle = "ADMIN PANEL • Ateeq Rahman",
                 trailingContent = {
                     Row {
+                        IconButton(
+                            onClick = onSwitchToKeyboard,
+                            modifier = Modifier.testTag("admin_keyboard_btn")
+                        ) {
+                            Icon(Icons.Filled.Keyboard, contentDescription = "Open Keyboard", tint = NeonGreen)
+                        }
                         IconButton(
                             onClick = onRefresh,
                             modifier = Modifier.testTag("admin_refresh_btn")
@@ -171,7 +185,6 @@ fun AdminPanelScreen(
                 ErrorBanner(uiState.errorMessage)
                 SuccessBanner(uiState.successMessage)
 
-                // Dashboard Summary Cards: Total Users, Pending Payments, PRO Users
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -281,8 +294,7 @@ fun AdminPanelScreen(
                                 onTogglePro = { onTogglePro(user) },
                                 onChangePlan = { plan -> onChangePlan(user, plan) },
                                 onToggleBlock = { onToggleBlock(user) },
-                                onDeleteDevice = onDeleteDevice,
-                                onResetPassword = { onResetPassword(user.id, user.email) }
+                                onDeleteDevice = onDeleteDevice
                             )
                         }
                     }
@@ -350,7 +362,78 @@ private fun PendingPaymentCard(
         Text(text = "Method: ${payment.paymentMethod} | Rs.${payment.amount}", color = TextSecondary, fontSize = 13.sp)
         Text(text = "Sender Number: ${payment.senderNumber}", color = TextPrimary, fontFamily = JetBrainsMonoFont, fontSize = 13.sp)
         Text(text = "Trx ID: ${payment.trxId}", color = NeonGreen, fontFamily = JetBrainsMonoFont, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Text(text = "Date: ${payment.createdAt?.take(19)?.replace('T', ' ') ?: "-"}", color = TextSecondary, fontSize = 12.sp)
+        Text(text = "Date: ${formatFirestoreTimestamp(payment.createdAt)}", color = TextSecondary, fontSize = 12.sp)
+
+        val screenshotBitmap = remember(payment.screenshotBase64) {
+            decodeBase64ToImageBitmap(payment.screenshotBase64)
+        }
+        var showFullScreenshot by remember { mutableStateOf(false) }
+
+        if (screenshotBitmap != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Payment Screenshot (Tap karke Zoom karein):",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+                Image(
+                    bitmap = screenshotBitmap,
+                    contentDescription = "User Payment Screenshot",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, NeonGreen.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .clickable { showFullScreenshot = true }
+                        .testTag("admin_payment_screenshot_${payment.id}")
+                )
+            }
+            if (showFullScreenshot) {
+                Dialog(onDismissRequest = { showFullScreenshot = false }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(DeepCarbon)
+                            .border(1.dp, NeonGreen.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Trx: ${payment.trxId}",
+                                color = NeonGreen,
+                                fontFamily = JetBrainsMonoFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            IconButton(onClick = { showFullScreenshot = false }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Close Preview",
+                                    tint = TextPrimary
+                                )
+                            }
+                        }
+                        Image(
+                            bitmap = screenshotBitmap,
+                            contentDescription = "Full Payment Screenshot",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(420.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+                }
+            }
+        }
 
         Spacer(Modifier.height(4.dp))
         Row(
@@ -393,8 +476,7 @@ private fun AdminUserCard(
     onTogglePro: () -> Unit,
     onChangePlan: (PlanType) -> Unit,
     onToggleBlock: () -> Unit,
-    onDeleteDevice: (String) -> Unit,
-    onResetPassword: () -> Unit
+    onDeleteDevice: (String) -> Unit
 ) {
     val currentPlan = PlanType.fromDb(user.plan)
     val nextPlan = if (currentPlan == PlanType.ONE_MOBILE) PlanType.FOUR_MOBILE else PlanType.ONE_MOBILE
@@ -407,8 +489,8 @@ private fun AdminUserCard(
             .border(
                 1.dp,
                 when {
-                    user.isBlocked -> AlertRed
-                    user.isPro -> NeonGreen.copy(alpha = 0.5f)
+                    user.blocked -> AlertRed
+                    user.pro -> NeonGreen.copy(alpha = 0.5f)
                     else -> BorderSubtle
                 },
                 RoundedCornerShape(16.dp)
@@ -430,20 +512,20 @@ private fun AdminUserCard(
                     fontSize = 14.sp
                 )
                 Text(
-                    text = "Plan: ${user.plan} • Devices: ${devices.size}/${user.maxDevices}",
+                    text = "Plan: ${user.plan} • Devices: ${devices.size}/${user.maxDevicesInt}",
                     color = TextSecondary,
                     fontSize = 12.sp
                 )
             }
             Text(
                 text = when {
-                    user.isBlocked -> "BLOCKED"
-                    user.isPro -> "PRO ON"
+                    user.blocked -> "BLOCKED"
+                    user.pro -> "PRO ON"
                     else -> "PRO OFF"
                 },
                 color = when {
-                    user.isBlocked -> AlertRed
-                    user.isPro -> DarkOnGreen
+                    user.blocked -> AlertRed
+                    user.pro -> DarkOnGreen
                     else -> TextSecondary
                 },
                 fontFamily = JetBrainsMonoFont,
@@ -453,8 +535,8 @@ private fun AdminUserCard(
                     .clip(RoundedCornerShape(8.dp))
                     .background(
                         when {
-                            user.isBlocked -> AlertRedContainer
-                            user.isPro -> NeonGreen
+                            user.blocked -> AlertRedContainer
+                            user.pro -> NeonGreen
                             else -> ElevatedCarbon
                         }
                     )
@@ -462,7 +544,6 @@ private fun AdminUserCard(
             )
         }
 
-        // Registered Devices list with Delete button
         if (devices.isNotEmpty()) {
             Column(
                 modifier = Modifier
@@ -509,7 +590,6 @@ private fun AdminUserCard(
             }
         }
 
-        // User Management Actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -518,13 +598,13 @@ private fun AdminUserCard(
                 onClick = onTogglePro,
                 enabled = !isLoading,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (user.isPro) ElevatedCarbon else NeonGreen,
-                    contentColor = if (user.isPro) TextPrimary else DarkOnGreen
+                    containerColor = if (user.pro) ElevatedCarbon else NeonGreen,
+                    contentColor = if (user.pro) TextPrimary else DarkOnGreen
                 ),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f).height(42.dp)
             ) {
-                Text(if (user.isPro) "PRO OFF" else "PRO ON", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (user.pro) "PRO OFF" else "PRO ON", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
             Button(
@@ -541,12 +621,7 @@ private fun AdminUserCard(
                 Spacer(Modifier.width(3.dp))
                 Text(if (nextPlan == PlanType.FOUR_MOBILE) "4 Mob" else "1 Mob", fontSize = 11.sp)
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
             OutlinedButton(
                 onClick = onToggleBlock,
                 enabled = !isLoading,
@@ -556,22 +631,11 @@ private fun AdminUserCard(
                 Icon(Icons.Filled.Block, contentDescription = null, tint = AlertRed, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    if (user.isBlocked) "UNBLOCK" else "BLOCK",
+                    if (user.blocked) "UNBLOCK" else "BLOCK",
                     color = AlertRed,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
-            }
-
-            OutlinedButton(
-                onClick = onResetPassword,
-                enabled = !isLoading,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f).height(42.dp)
-            ) {
-                Icon(Icons.Filled.LockReset, contentDescription = null, tint = NeonGreen, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Pass Reset", color = NeonGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

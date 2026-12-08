@@ -1,6 +1,6 @@
 {
   "name": "AF Mir Typerboard",
-  "description": "Real Android IME Keyboard app by Ateeq Rahman with Auto Drop, iPhone Drop style, Supabase authentication, device lock, and Admin Panel.",
+  "description": "Real Android IME Keyboard app by Ateeq Rahman with Auto Drop, iPhone Drop & iPhone Emoji, Floating Overlay Window, Shortcut Manager, Firebase Authentication, device slot lock, and Admin Panel.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

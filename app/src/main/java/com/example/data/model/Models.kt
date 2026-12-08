@@ -1,7 +1,10 @@
 package com.example.data.model
 
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
 
 enum class PlanType(
     val dbValue: String,
@@ -52,7 +55,9 @@ data class KeyboardSettings(
     val autoNums: Boolean = false,
     val autoAlpha: Boolean = false,
     val autoWords: Boolean = false,
+    val autoSymbols: Boolean = true,
     val iphoneDrop: Boolean = false,
+    val iphoneEmoji: Boolean = false,
     val simpleType: Boolean = false,
     val gapSeconds: Float = 0.1f,
     val shortcuts: List<String> = listOf(
@@ -66,100 +71,71 @@ data class KeyboardSettings(
     val hapticEnabled: Boolean = true
 )
 
-@JsonClass(generateAdapter = true)
-data class AuthUserDto(
-    @Json(name = "id") val id: String,
-    @Json(name = "email") val email: String? = null
-)
-
-@JsonClass(generateAdapter = true)
-data class AuthResponseDto(
-    @Json(name = "access_token") val accessToken: String? = null,
-    @Json(name = "refresh_token") val refreshToken: String? = null,
-    @Json(name = "user") val user: AuthUserDto? = null
-)
-
-@JsonClass(generateAdapter = true)
-data class SupabaseErrorDto(
-    @Json(name = "error") val error: String? = null,
-    @Json(name = "error_description") val errorDescription: String? = null,
-    @Json(name = "msg") val msg: String? = null,
-    @Json(name = "message") val message: String? = null,
-    @Json(name = "error_code") val errorCode: String? = null
-)
-
-@JsonClass(generateAdapter = true)
+@Keep
+@IgnoreExtraProperties
 data class UserProfileDto(
-    @Json(name = "id") val id: String,
-    @Json(name = "email") val email: String = "",
-    @Json(name = "is_admin") val isAdmin: Boolean = false,
-    @Json(name = "is_pro") val isPro: Boolean = false,
-    @Json(name = "is_blocked") val isBlocked: Boolean = false,
-    @Json(name = "plan") val plan: String = "NONE",
-    @Json(name = "max_devices") val maxDevices: Int = 1,
-    @Json(name = "pro_expires_at") val proExpiresAt: String? = null,
-    @Json(name = "password_reset_requested_at") val passwordResetRequestedAt: String? = null,
-    @Json(name = "created_at") val createdAt: String? = null
-)
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val pro: Boolean = false,
+    val blocked: Boolean = false,
+    val admin: Boolean = false,
+    val plan: String = "NONE",
+    val maxDevices: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val maxDevicesInt: Int
+        get() = maxDevices.toInt().coerceIn(1, 4)
+}
 
-@JsonClass(generateAdapter = true)
+@Keep
+@IgnoreExtraProperties
 data class PaymentDto(
-    @Json(name = "id") val id: String = "",
-    @Json(name = "user_id") val userId: String = "",
-    @Json(name = "user_email") val userEmail: String = "",
-    @Json(name = "plan") val plan: String = "1_MOBILE",
-    @Json(name = "amount") val amount: Int = 1500,
-    @Json(name = "payment_method") val paymentMethod: String = "JazzCash",
-    @Json(name = "sender_number") val senderNumber: String = "",
-    @Json(name = "trx_id") val trxId: String = "",
-    @Json(name = "status") val status: String = "pending",
-    @Json(name = "created_at") val createdAt: String? = null
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val plan: String = "1_MOBILE",
+    val amount: Long = 1500L,
+    val paymentMethod: String = "JazzCash",
+    val senderNumber: String = "",
+    val trxId: String = "",
+    val screenshotBase64: String = "",
+    val status: String = "pending",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
-@JsonClass(generateAdapter = true)
+@Keep
+@IgnoreExtraProperties
 data class UserDeviceDto(
-    @Json(name = "id") val id: String = "",
-    @Json(name = "user_id") val userId: String = "",
-    @Json(name = "device_id") val deviceId: String = "",
-    @Json(name = "device_name") val deviceName: String = "",
-    @Json(name = "last_active_at") val lastActiveAt: String? = null,
-    @Json(name = "created_at") val createdAt: String? = null
-)
-
-@JsonClass(generateAdapter = true)
-data class DeviceLockRpcResponse(
-    @Json(name = "allowed") val allowed: Boolean = false,
-    @Json(name = "reason") val reason: String = "",
-    @Json(name = "message") val message: String = "",
-    @Json(name = "max_devices") val maxDevices: Int? = null
-)
-
-@JsonClass(generateAdapter = true)
-data class AdminActionRpcResponse(
-    @Json(name = "success") val success: Boolean = false,
-    @Json(name = "message") val message: String = ""
-)
-
-data class UserSession(
-    val accessToken: String,
-    val refreshToken: String,
-    val userId: String,
-    val email: String
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val deviceId: String = "",
+    val deviceName: String = "",
+    val slot: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
 sealed interface AppAuthDestination {
     data object Loading : AppAuthDestination
-    data object Login : AppAuthDestination
     data class PaymentLocked(
         val profile: UserProfileDto,
         val latestPayment: PaymentDto?
     ) : AppAuthDestination
+
     data class BlockedDeviceOrAccount(
         val message: String,
         val email: String
     ) : AppAuthDestination
+
     data class UnlockedHome(
         val profile: UserProfileDto
     ) : AppAuthDestination
-    data object AdminDashboard : AppAuthDestination
+
+    data class AdminDashboard(
+        val profile: UserProfileDto
+    ) : AppAuthDestination
 }

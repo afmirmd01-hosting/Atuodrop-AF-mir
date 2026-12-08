@@ -1,0 +1,197 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "AF Mir Typerboard user account, PRO subscription state, and device limit.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Google account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name."
+        },
+        "pro": {
+          "type": "boolean",
+          "description": "Whether PRO keyboard unlock is active."
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "Whether the user account is blocked by Admin."
+        },
+        "admin": {
+          "type": "boolean",
+          "description": "Whether the user has Admin privileges."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["NONE", "1_MOBILE", "4_MOBILE"],
+          "description": "Active subscription plan."
+        },
+        "maxDevices": {
+          "type": "integer",
+          "description": "Maximum concurrent devices allowed (1 or 4)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "pro",
+        "blocked",
+        "admin",
+        "plan",
+        "maxDevices",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "JazzCash payment submission awaiting Ateeq Rahman admin verification.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Submitting user UID."
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Submitting user email."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["1_MOBILE", "4_MOBILE"],
+          "description": "Requested plan."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Plan price in PKR (1500 or 5000)."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment channel (JazzCash)."
+        },
+        "senderNumber": {
+          "type": "string",
+          "description": "User mobile/JazzCash number."
+        },
+        "trxId": {
+          "type": "string",
+          "description": "Transaction ID from JazzCash."
+        },
+        "screenshotBase64": {
+          "type": "string",
+          "description": "Compressed JPEG payment proof screenshot encoded as Base64."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Admin review status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "plan",
+        "amount",
+        "paymentMethod",
+        "senderNumber",
+        "trxId",
+        "screenshotBase64",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserDevice": {
+      "title": "UserDevice",
+      "description": "Registered active mobile device slot enforcing 1-mobile or 4-mobile lock.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user UID."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Unique persistent hardware/install ID."
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Human-readable phone manufacturer/model."
+        },
+        "slot": {
+          "type": "integer",
+          "description": "Device slot index (0 for 1_MOBILE, 0..3 for 4_MOBILE)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "deviceId",
+        "deviceName",
+        "slot",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "User profiles storing PRO status, plan, block status, and device cap."
+    },
+    "/payments/{paymentId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentRequest"
+      },
+      "description": "User JazzCash payment requests reviewed by Admin."
+    },
+    "/devices/{deviceDocId}": {
+      "schema": {
+        "$ref": "#/entities/UserDevice"
+      },
+      "description": "Active device slots per user enforcing maxDevices limit."
+    }
+  }
+}

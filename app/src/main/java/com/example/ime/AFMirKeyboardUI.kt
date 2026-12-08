@@ -1,16 +1,15 @@
 package com.example.ime
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,15 +39,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.GapOption
@@ -68,8 +70,21 @@ import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SpaceGroteskFont
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class ShiftMode { OFF, SINGLE, CAPS_LOCK }
+
+private val DIGIT_KEYS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+private val ROW1_KEYS = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
+private val ROW2_KEYS = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
+private val ROW3_KEYS = listOf("z", "x", "c", "v", "b", "n", "m")
+private val SYM1_KEYS = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
+private val SYM2_KEYS = listOf("*", "\"", "'", ":", ";", "!", "?", "~", "=")
+private val SYM3_KEYS = listOf("✦", "%", "^", "[", "]", "{", "}")
+private val IPHONE_EMOJIS = listOf("✨", "🔥", "❤️", "😂", "💀", "🤍", "👑", "🦋", "⚡", "💎", "🌹", "🫶", "🥺", "😎", "🎉", "🥂")
+private val KEY_SHAPE = RoundedCornerShape(8.dp)
 
 @Composable
 fun AFMirImeKeyboardRoot(
@@ -83,10 +98,13 @@ fun AFMirImeKeyboardRoot(
     onToggleAutoNums: () -> Unit,
     onToggleAutoAlpha: () -> Unit,
     onToggleAutoWords: () -> Unit,
+    onToggleAutoSymbols: () -> Unit,
     onToggleIphoneDrop: () -> Unit,
+    onToggleIphoneEmoji: () -> Unit,
     onToggleSimpleType: () -> Unit,
     onSelectGap: (GapOption) -> Unit,
     onShortcutClick: (String) -> Unit,
+    onEmojiKey: (String) -> Unit,
     onRestartClick: () -> Unit,
     onLogoutClick: () -> Unit,
     onSendClick: () -> Unit,
@@ -116,10 +134,13 @@ fun AFMirImeKeyboardRoot(
                 onToggleAutoNums = onToggleAutoNums,
                 onToggleAutoAlpha = onToggleAutoAlpha,
                 onToggleAutoWords = onToggleAutoWords,
+                onToggleAutoSymbols = onToggleAutoSymbols,
                 onToggleIphoneDrop = onToggleIphoneDrop,
+                onToggleIphoneEmoji = onToggleIphoneEmoji,
                 onToggleSimpleType = onToggleSimpleType,
                 onSelectGap = onSelectGap,
                 onShortcutClick = onShortcutClick,
+                onEmojiKey = onEmojiKey,
                 onRestartClick = onRestartClick,
                 onLogoutClick = onLogoutClick,
                 onSendClick = onSendClick,
@@ -241,10 +262,13 @@ private fun UnlockedKeyboardLayout(
     onToggleAutoNums: () -> Unit,
     onToggleAutoAlpha: () -> Unit,
     onToggleAutoWords: () -> Unit,
+    onToggleAutoSymbols: () -> Unit,
     onToggleIphoneDrop: () -> Unit,
+    onToggleIphoneEmoji: () -> Unit,
     onToggleSimpleType: () -> Unit,
     onSelectGap: (GapOption) -> Unit,
     onShortcutClick: (String) -> Unit,
+    onEmojiKey: (String) -> Unit,
     onRestartClick: () -> Unit,
     onLogoutClick: () -> Unit,
     onSendClick: () -> Unit,
@@ -255,7 +279,7 @@ private fun UnlockedKeyboardLayout(
     var shiftMode by remember { mutableStateOf(ShiftMode.OFF) }
     var symbolLayer by remember { mutableStateOf(false) }
     var showShortcutsBar by remember { mutableStateOf(false) }
-    val selectedGap = GapOption.fromSeconds(settings.gapSeconds)
+    val selectedGap = remember(settings.gapSeconds) { GapOption.fromSeconds(settings.gapSeconds) }
 
     Column(
         modifier = Modifier
@@ -264,18 +288,17 @@ private fun UnlockedKeyboardLayout(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Optional transient status toast inside keyboard
-        AnimatedVisibility(visible = !statusBanner.isNullOrBlank()) {
+        if (!statusBanner.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(KEY_SHAPE)
                     .background(DeepEmerald)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = statusBanner.orEmpty(),
+                    text = statusBanner,
                     color = NeonGreen,
                     fontFamily = JetBrainsMonoFont,
                     fontSize = 11.sp,
@@ -325,11 +348,26 @@ private fun UnlockedKeyboardLayout(
                 tag = "ime_toggle_auto_words"
             )
             ImeToggleChip(
+                label = "SYM",
+                active = settings.autoSymbols,
+                dimmed = !settings.autoDrop || settings.simpleType,
+                activeColor = NeonGreen,
+                onClick = onToggleAutoSymbols,
+                tag = "ime_toggle_auto_symbols"
+            )
+            ImeToggleChip(
                 label = "✦ iPhone Drop",
                 active = settings.iphoneDrop && !settings.simpleType,
                 activeColor = NeonGreen,
                 onClick = onToggleIphoneDrop,
                 tag = "ime_toggle_iphone_drop"
+            )
+            ImeToggleChip(
+                label = "✨ iPhone Emoji",
+                active = settings.iphoneEmoji && !settings.simpleType,
+                activeColor = NeonGreen,
+                onClick = onToggleIphoneEmoji,
+                tag = "ime_toggle_iphone_emoji"
             )
             ImeToggleChip(
                 label = "SIMPLE TYPE",
@@ -340,7 +378,7 @@ private fun UnlockedKeyboardLayout(
             )
         }
 
-        // Control Row 2: GAP speeds + Shortcuts + Restart + Logout + SEND
+        // Control Row 2: GAP speeds + Shortcuts + Restart + Logout
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -353,12 +391,12 @@ private fun UnlockedKeyboardLayout(
                 val isSelected = selectedGap == gap
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(KEY_SHAPE)
                         .background(if (isSelected) NeonGreen else DeepCarbon)
                         .border(
                             width = 1.dp,
                             color = if (isSelected) NeonGreen else BorderSubtle,
-                            shape = RoundedCornerShape(8.dp)
+                            shape = KEY_SHAPE
                         )
                         .clickable { onSelectGap(gap) }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
@@ -377,15 +415,14 @@ private fun UnlockedKeyboardLayout(
 
             Spacer(Modifier.width(2.dp))
 
-            // Shortcuts toggle chip
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(KEY_SHAPE)
                     .background(if (showShortcutsBar) DeepEmerald else CardCarbon)
                     .border(
                         1.dp,
                         if (showShortcutsBar) NeonGreen else BorderSubtle,
-                        RoundedCornerShape(8.dp)
+                        KEY_SHAPE
                     )
                     .clickable { showShortcutsBar = !showShortcutsBar }
                     .padding(horizontal = 8.dp, vertical = 5.dp)
@@ -410,12 +447,11 @@ private fun UnlockedKeyboardLayout(
                 }
             }
 
-            // Restart Button
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(KEY_SHAPE)
                     .background(CardCarbon)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp))
+                    .border(1.dp, BorderSubtle, KEY_SHAPE)
                     .clickable { onRestartClick() }
                     .padding(horizontal = 8.dp, vertical = 5.dp)
                     .testTag("ime_restart_btn"),
@@ -438,12 +474,11 @@ private fun UnlockedKeyboardLayout(
                 }
             }
 
-            // Logout Button
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(KEY_SHAPE)
                     .background(AlertRedContainer)
-                    .border(1.dp, AlertRed.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .border(1.dp, AlertRed.copy(alpha = 0.5f), KEY_SHAPE)
                     .clickable { onLogoutClick() }
                     .padding(horizontal = 8.dp, vertical = 5.dp)
                     .testTag("ime_logout_btn"),
@@ -468,8 +503,7 @@ private fun UnlockedKeyboardLayout(
             }
         }
 
-        // Expandable Shortcuts Drawer inside Keyboard
-        AnimatedVisibility(visible = showShortcutsBar) {
+        if (showShortcutsBar) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -507,46 +541,58 @@ private fun UnlockedKeyboardLayout(
             }
         }
 
-        // Permanent Number Row (1-0) for fast Auto Nums
+        if (settings.iphoneEmoji && !settings.simpleType) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IPHONE_EMOJIS.forEach { emoji ->
+                    InstantKeyCap(
+                        label = emoji,
+                        modifier = Modifier.width(38.dp),
+                        height = 36.dp,
+                        background = DeepEmerald.copy(alpha = 0.75f),
+                        fontSize = 18.sp,
+                        onPressDown = { onEmojiKey(emoji) }
+                    )
+                }
+            }
+        }
+
+        // Permanent Number Row (1-0) - Instant Touch-Down
+        val numsActive = settings.autoDrop && settings.autoNums && !settings.simpleType
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            val digits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-            digits.forEach { digit ->
-                KeyCap(
+            DIGIT_KEYS.forEach { digit ->
+                InstantKeyCap(
                     label = digit,
                     modifier = Modifier.weight(1f),
                     height = 38.dp,
-                    background = if (settings.autoDrop && settings.autoNums && !settings.simpleType) {
-                        DeepEmerald
-                    } else {
-                        KeySurface
-                    },
-                    textColor = if (settings.autoDrop && settings.autoNums && !settings.simpleType) {
-                        NeonGreen
-                    } else {
-                        TextPrimary
-                    },
-                    onClick = { onCharKey(digit) }
+                    background = if (numsActive) DeepEmerald else KeySurface,
+                    textColor = if (numsActive) NeonGreen else TextPrimary,
+                    onPressDown = { onCharKey(digit) }
                 )
             }
         }
 
         if (!symbolLayer) {
             // QWERTY Row 1
-            val row1 = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                row1.forEach { ch ->
+                ROW1_KEYS.forEach { ch ->
                     val display = if (shiftMode != ShiftMode.OFF) ch.uppercase() else ch
-                    KeyCap(
+                    InstantKeyCap(
                         label = display,
                         modifier = Modifier.weight(1f),
                         height = 44.dp,
-                        onClick = {
+                        onPressDown = {
                             onCharKey(display)
                             if (shiftMode == ShiftMode.SINGLE) shiftMode = ShiftMode.OFF
                         }
@@ -555,20 +601,19 @@ private fun UnlockedKeyboardLayout(
             }
 
             // QWERTY Row 2
-            val row2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                row2.forEach { ch ->
+                ROW2_KEYS.forEach { ch ->
                     val display = if (shiftMode != ShiftMode.OFF) ch.uppercase() else ch
-                    KeyCap(
+                    InstantKeyCap(
                         label = display,
                         modifier = Modifier.weight(1f),
                         height = 44.dp,
-                        onClick = {
+                        onPressDown = {
                             onCharKey(display)
                             if (shiftMode == ShiftMode.SINGLE) shiftMode = ShiftMode.OFF
                         }
@@ -576,18 +621,16 @@ private fun UnlockedKeyboardLayout(
                 }
             }
 
-            // QWERTY Row 3: Shift + Z..M + Backspace
-            val row3 = listOf("z", "x", "c", "v", "b", "n", "m")
+            // QWERTY Row 3: Shift + Z..M + Backspace (with hold-to-repeat)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Shift / Caps Lock key
-                SpecialIconKey(
+                InstantIconKey(
                     modifier = Modifier.weight(1.45f),
                     height = 44.dp,
                     background = if (shiftMode != ShiftMode.OFF) DeepEmerald else KeySpecialSurface,
-                    onClick = {
+                    onPressDown = {
                         shiftMode = when (shiftMode) {
                             ShiftMode.OFF -> ShiftMode.SINGLE
                             ShiftMode.SINGLE -> ShiftMode.CAPS_LOCK
@@ -607,25 +650,24 @@ private fun UnlockedKeyboardLayout(
                     )
                 }
 
-                row3.forEach { ch ->
+                ROW3_KEYS.forEach { ch ->
                     val display = if (shiftMode != ShiftMode.OFF) ch.uppercase() else ch
-                    KeyCap(
+                    InstantKeyCap(
                         label = display,
                         modifier = Modifier.weight(1f),
                         height = 44.dp,
-                        onClick = {
+                        onPressDown = {
                             onCharKey(display)
                             if (shiftMode == ShiftMode.SINGLE) shiftMode = ShiftMode.OFF
                         }
                     )
                 }
 
-                // Backspace key
-                SpecialIconKey(
+                RepeatableIconKey(
                     modifier = Modifier.weight(1.45f),
                     height = 44.dp,
                     background = KeySpecialSurface,
-                    onClick = onBackspace
+                    onTick = onBackspace
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Backspace,
@@ -637,34 +679,35 @@ private fun UnlockedKeyboardLayout(
             }
         } else {
             // Symbols Layer 1
-            val sym1 = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                sym1.forEach { s ->
-                    KeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) { onCharKey(s) }
+                SYM1_KEYS.forEach { s ->
+                    InstantKeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) {
+                        onCharKey(s)
+                    }
                 }
             }
             // Symbols Layer 2
-            val sym2 = listOf("*", "\"", "'", ":", ";", "!", "?", "~", "=")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                sym2.forEach { s ->
-                    KeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) { onCharKey(s) }
+                SYM2_KEYS.forEach { s ->
+                    InstantKeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) {
+                        onCharKey(s)
+                    }
                 }
             }
             // Symbols Layer 3
-            val sym3 = listOf("✦", "%", "^", "[", "]", "{", "}")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                KeyCap(
+                InstantKeyCap(
                     label = "ABC",
                     modifier = Modifier.weight(1.45f),
                     height = 44.dp,
@@ -672,15 +715,17 @@ private fun UnlockedKeyboardLayout(
                     fontSize = 12.sp
                 ) { symbolLayer = false }
 
-                sym3.forEach { s ->
-                    KeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) { onCharKey(s) }
+                SYM3_KEYS.forEach { s ->
+                    InstantKeyCap(label = s, modifier = Modifier.weight(1f), height = 44.dp) {
+                        onCharKey(s)
+                    }
                 }
 
-                SpecialIconKey(
+                RepeatableIconKey(
                     modifier = Modifier.weight(1.45f),
                     height = 44.dp,
                     background = KeySpecialSurface,
-                    onClick = onBackspace
+                    onTick = onBackspace
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Backspace,
@@ -692,13 +737,13 @@ private fun UnlockedKeyboardLayout(
             }
         }
 
-        // Bottom Row: ?123 | Globe | , | SPACE (AF Mir Typerboard) | . | SEND
+        // Bottom Row: ?123 | Globe | , | SPACE (AF Mir Typerboard) | . | Instant SEND / Enter
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            KeyCap(
+            InstantKeyCap(
                 label = if (symbolLayer) "ABC" else "?123",
                 modifier = Modifier.weight(1.25f),
                 height = 44.dp,
@@ -707,11 +752,11 @@ private fun UnlockedKeyboardLayout(
             ) { symbolLayer = !symbolLayer }
 
             if (showSwitchImeKey) {
-                SpecialIconKey(
+                InstantIconKey(
                     modifier = Modifier.weight(0.95f),
                     height = 44.dp,
                     background = KeySpecialSurface,
-                    onClick = onSwitchIme
+                    onPressDown = onSwitchIme
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Language,
@@ -722,73 +767,38 @@ private fun UnlockedKeyboardLayout(
                 }
             }
 
-            KeyCap(
+            InstantKeyCap(
                 label = ",",
                 modifier = Modifier.weight(0.8f),
                 height = 44.dp,
                 background = KeySpecialSurface
             ) { onCharKey(",") }
 
-            // Spacebar
-            KeyCap(
-                label = if (settings.autoDrop && settings.autoWords && !settings.simpleType) {
-                    "SPACE • AUTO SEND"
-                } else {
-                    "AF Mir Typerboard"
-                },
+            val wordsActive = settings.autoDrop && settings.autoWords && !settings.simpleType
+            InstantKeyCap(
+                label = if (wordsActive) "SPACE • AUTO SEND" else "AF Mir Typerboard",
                 modifier = Modifier.weight(3.4f),
                 height = 44.dp,
-                background = if (settings.autoDrop && settings.autoWords && !settings.simpleType) {
-                    DeepEmerald
-                } else {
-                    KeySurface
-                },
-                textColor = if (settings.autoDrop && settings.autoWords && !settings.simpleType) {
-                    NeonGreen
-                } else {
-                    TextSecondary
-                },
+                background = if (wordsActive) DeepEmerald else KeySurface,
+                textColor = if (wordsActive) NeonGreen else TextSecondary,
                 fontSize = 11.sp,
-                onClick = onSpace
+                onPressDown = onSpace
             )
 
-            KeyCap(
+            InstantKeyCap(
                 label = ".",
                 modifier = Modifier.weight(0.8f),
                 height = 44.dp,
                 background = KeySpecialSurface
             ) { onCharKey(".") }
 
-            // Prominent Green SEND Button
-            Box(
+            // Instant Zero-Delay Green SEND / Enter Button
+            InstantSendKey(
                 modifier = Modifier
                     .weight(1.6f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(NeonGreen)
-                    .clickable { onSendClick() }
                     .testTag("ime_send_btn"),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        tint = DarkOnGreen,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "SEND",
-                        color = DarkOnGreen,
-                        fontFamily = SpaceGroteskFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                }
-            }
+                onPressDown = onSendClick
+            )
         }
     }
 }
@@ -820,10 +830,10 @@ private fun ImeToggleChip(
 
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(KEY_SHAPE)
             .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-            .clickable { onClick() }
+            .border(1.dp, borderColor, KEY_SHAPE)
+            .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp)
             .testTag(tag),
         contentAlignment = Alignment.Center
@@ -840,33 +850,37 @@ private fun ImeToggleChip(
 }
 
 @Composable
-private fun KeyCap(
+private fun InstantKeyCap(
     label: String,
     modifier: Modifier = Modifier,
     height: Dp = 44.dp,
     background: Color = KeySurface,
     textColor: Color = TextPrimary,
-    fontSize: androidx.compose.ui.unit.TextUnit = 17.sp,
-    onClick: () -> Unit
+    fontSize: TextUnit = 17.sp,
+    onPressDown: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+    var pressed by remember { mutableStateOf(false) }
+    val latestOnPressDown by rememberUpdatedState(onPressDown)
 
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (pressed) NeonGreen.copy(alpha = 0.28f) else background)
+            .clip(KEY_SHAPE)
+            .background(if (pressed) NeonGreen.copy(alpha = 0.35f) else background)
             .border(
                 width = 0.7.dp,
                 color = if (pressed) NeonGreen else BorderSubtle.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(8.dp)
+                shape = KEY_SHAPE
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    latestOnPressDown()
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -881,33 +895,128 @@ private fun KeyCap(
 }
 
 @Composable
-private fun SpecialIconKey(
+private fun InstantIconKey(
     modifier: Modifier = Modifier,
     height: Dp = 44.dp,
     background: Color = KeySpecialSurface,
-    onClick: () -> Unit,
+    onPressDown: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+    var pressed by remember { mutableStateOf(false) }
+    val latestOnPressDown by rememberUpdatedState(onPressDown)
 
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (pressed) NeonGreen.copy(alpha = 0.25f) else background)
+            .clip(KEY_SHAPE)
+            .background(if (pressed) NeonGreen.copy(alpha = 0.32f) else background)
             .border(
                 width = 0.7.dp,
                 color = if (pressed) NeonGreen else BorderSubtle.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(8.dp)
+                shape = KEY_SHAPE
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    latestOnPressDown()
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         content()
+    }
+}
+
+@Composable
+private fun RepeatableIconKey(
+    modifier: Modifier = Modifier,
+    height: Dp = 44.dp,
+    background: Color = KeySpecialSurface,
+    onTick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val latestOnTick by rememberUpdatedState(onTick)
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .clip(KEY_SHAPE)
+            .background(if (pressed) NeonGreen.copy(alpha = 0.32f) else background)
+            .border(
+                width = 0.7.dp,
+                color = if (pressed) NeonGreen else BorderSubtle.copy(alpha = 0.6f),
+                shape = KEY_SHAPE
+            )
+            .pointerInput(Unit) {
+                coroutineScope {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        pressed = true
+                        latestOnTick()
+                        val repeatJob = launch {
+                            delay(320L)
+                            while (true) {
+                                latestOnTick()
+                                delay(45L)
+                            }
+                        }
+                        waitForUpOrCancellation()
+                        repeatJob.cancel()
+                        pressed = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun InstantSendKey(
+    modifier: Modifier = Modifier,
+    onPressDown: () -> Unit
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val latestOnPressDown by rememberUpdatedState(onPressDown)
+
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(KEY_SHAPE)
+            .background(if (pressed) Color(0xFF69F0AE) else NeonGreen)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    latestOnPressDown()
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = "Send",
+                tint = DarkOnGreen,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = "SEND",
+                color = DarkOnGreen,
+                fontFamily = SpaceGroteskFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+            )
+        }
     }
 }

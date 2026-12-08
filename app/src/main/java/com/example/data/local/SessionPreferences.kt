@@ -7,7 +7,8 @@ import android.os.Build
 import android.provider.Settings
 import com.example.data.model.KeyboardSettings
 import com.example.data.model.UserProfileDto
-import com.example.data.model.UserSession
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,33 +61,19 @@ class SessionPreferences(context: Context) {
             .distinct()
             .joinToString(" ")
             .ifBlank { "Android Mobile" }
-    }
-
-    fun saveSession(session: UserSession) {
-        prefs.edit()
-            .putString(KEY_ACCESS_TOKEN, session.accessToken)
-            .putString(KEY_REFRESH_TOKEN, session.refreshToken)
-            .putString(KEY_USER_ID, session.userId)
-            .putString(KEY_USER_EMAIL, session.email)
-            .apply()
-        _isKeyboardUnlocked.value = computeIsKeyboardUnlocked()
-    }
-
-    fun getSession(): UserSession? {
-        val token = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return null
-        val refresh = prefs.getString(KEY_REFRESH_TOKEN, "") ?: ""
-        val uid = prefs.getString(KEY_USER_ID, null) ?: return null
-        val email = prefs.getString(KEY_USER_EMAIL, "") ?: ""
-        return UserSession(accessToken = token, refreshToken = refresh, userId = uid, email = email)
+            .take(100)
     }
 
     fun updateCachedAccessStatus(profile: UserProfileDto, deviceVerified: Boolean) {
+        val uid = profile.userId.ifBlank { profile.id }
         prefs.edit()
-            .putBoolean(KEY_CACHED_IS_PRO, profile.isPro)
-            .putBoolean(KEY_CACHED_IS_BLOCKED, profile.isBlocked)
-            .putBoolean(KEY_CACHED_IS_ADMIN, profile.isAdmin)
+            .putString(KEY_USER_ID, uid)
+            .putString(KEY_USER_EMAIL, profile.email)
+            .putBoolean(KEY_CACHED_IS_PRO, profile.pro)
+            .putBoolean(KEY_CACHED_IS_BLOCKED, profile.blocked)
+            .putBoolean(KEY_CACHED_IS_ADMIN, profile.admin)
             .putString(KEY_CACHED_PLAN, profile.plan)
-            .putInt(KEY_CACHED_MAX_DEVICES, profile.maxDevices)
+            .putInt(KEY_CACHED_MAX_DEVICES, profile.maxDevicesInt)
             .putBoolean(KEY_CACHED_DEVICE_VERIFIED, deviceVerified)
             .apply()
         _isKeyboardUnlocked.value = computeIsKeyboardUnlocked()
@@ -94,8 +81,6 @@ class SessionPreferences(context: Context) {
 
     fun clearSession() {
         prefs.edit()
-            .remove(KEY_ACCESS_TOKEN)
-            .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_USER_ID)
             .remove(KEY_USER_EMAIL)
             .remove(KEY_CACHED_IS_PRO)
@@ -109,16 +94,41 @@ class SessionPreferences(context: Context) {
     }
 
     fun computeIsKeyboardUnlocked(): Boolean {
-        val hasSession = !prefs.getString(KEY_ACCESS_TOKEN, null).isNullOrBlank()
+        val currentFirebaseUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        val cachedUid = prefs.getString(KEY_USER_ID, null)
+        val hasMatchingSession = !currentFirebaseUid.isNullOrBlank() && currentFirebaseUid == cachedUid
         val isPro = prefs.getBoolean(KEY_CACHED_IS_PRO, false)
         val isBlocked = prefs.getBoolean(KEY_CACHED_IS_BLOCKED, false)
         val deviceVerified = prefs.getBoolean(KEY_CACHED_DEVICE_VERIFIED, false)
-        return hasSession && isPro && !isBlocked && deviceVerified
+        return hasMatchingSession && isPro && !isBlocked && deviceVerified
+    }
+
+    fun getCachedProfileIfUnlocked(uid: String): UserProfileDto? {
+        val cachedUid = prefs.getString(KEY_USER_ID, null)
+        if (cachedUid != uid) return null
+        val isPro = prefs.getBoolean(KEY_CACHED_IS_PRO, false)
+        val isBlocked = prefs.getBoolean(KEY_CACHED_IS_BLOCKED, false)
+        val deviceVerified = prefs.getBoolean(KEY_CACHED_DEVICE_VERIFIED, false)
+        if (!isPro || isBlocked || !deviceVerified) return null
+        val cachedEmail = prefs.getString(KEY_USER_EMAIL, "") ?: ""
+        return UserProfileDto(
+            id = uid,
+            userId = uid,
+            email = cachedEmail,
+            pro = true,
+            blocked = false,
+            admin = prefs.getBoolean(KEY_CACHED_IS_ADMIN, false) &&
+                cachedEmail.trim().equals("atequnar1@gmail.com", ignoreCase = true),
+            plan = prefs.getString(KEY_CACHED_PLAN, "1_MOBILE") ?: "1_MOBILE",
+            maxDevices = prefs.getInt(KEY_CACHED_MAX_DEVICES, 1).toLong()
+        )
     }
 
     fun getCachedEmail(): String = prefs.getString(KEY_USER_EMAIL, "") ?: ""
 
-    fun isCachedAdmin(): Boolean = prefs.getBoolean(KEY_CACHED_IS_ADMIN, false)
+    fun isCachedAdmin(): Boolean =
+        prefs.getBoolean(KEY_CACHED_IS_ADMIN, false) &&
+            getCachedEmail().trim().equals("atequnar1@gmail.com", ignoreCase = true)
 
     fun readKeyboardSettings(): KeyboardSettings {
         val rawShortcuts = prefs.getString(KEY_SHORTCUTS, null)
@@ -132,7 +142,9 @@ class SessionPreferences(context: Context) {
             autoNums = prefs.getBoolean(KEY_AUTO_NUMS, false),
             autoAlpha = prefs.getBoolean(KEY_AUTO_ALPHA, false),
             autoWords = prefs.getBoolean(KEY_AUTO_WORDS, false),
+            autoSymbols = prefs.getBoolean(KEY_AUTO_SYMBOLS, true),
             iphoneDrop = prefs.getBoolean(KEY_IPHONE_DROP, false),
+            iphoneEmoji = prefs.getBoolean(KEY_IPHONE_EMOJI, false),
             simpleType = prefs.getBoolean(KEY_SIMPLE_TYPE, false),
             gapSeconds = prefs.getFloat(KEY_GAP_SECONDS, 0.1f),
             shortcuts = shortcuts,
@@ -147,7 +159,9 @@ class SessionPreferences(context: Context) {
             .putBoolean(KEY_AUTO_NUMS, updated.autoNums)
             .putBoolean(KEY_AUTO_ALPHA, updated.autoAlpha)
             .putBoolean(KEY_AUTO_WORDS, updated.autoWords)
+            .putBoolean(KEY_AUTO_SYMBOLS, updated.autoSymbols)
             .putBoolean(KEY_IPHONE_DROP, updated.iphoneDrop)
+            .putBoolean(KEY_IPHONE_EMOJI, updated.iphoneEmoji)
             .putBoolean(KEY_SIMPLE_TYPE, updated.simpleType)
             .putFloat(KEY_GAP_SECONDS, updated.gapSeconds)
             .putString(KEY_SHORTCUTS, updated.shortcuts.joinToString(SHORTCUT_DELIMITER))
@@ -161,8 +175,6 @@ class SessionPreferences(context: Context) {
         private const val SHORTCUT_DELIMITER = "\u001F"
 
         private const val KEY_DEVICE_ID = "device_id"
-        private const val KEY_ACCESS_TOKEN = "access_token"
-        private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_USER_ID = "user_id"
         private const val KEY_USER_EMAIL = "user_email"
         private const val KEY_CACHED_IS_PRO = "cached_is_pro"
@@ -176,7 +188,9 @@ class SessionPreferences(context: Context) {
         private const val KEY_AUTO_NUMS = "kb_auto_nums"
         private const val KEY_AUTO_ALPHA = "kb_auto_alpha"
         private const val KEY_AUTO_WORDS = "kb_auto_words"
+        private const val KEY_AUTO_SYMBOLS = "kb_auto_symbols"
         private const val KEY_IPHONE_DROP = "kb_iphone_drop"
+        private const val KEY_IPHONE_EMOJI = "kb_iphone_emoji"
         private const val KEY_SIMPLE_TYPE = "kb_simple_type"
         private const val KEY_GAP_SECONDS = "kb_gap_seconds"
         private const val KEY_SHORTCUTS = "kb_shortcuts"

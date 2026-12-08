@@ -2,8 +2,13 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.overlay.FloatingTyperboardService
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,10 +35,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
@@ -90,18 +97,27 @@ fun UnlockedHomeScreen(
     onToggleAutoNums: () -> Unit,
     onToggleAutoAlpha: () -> Unit,
     onToggleAutoWords: () -> Unit,
+    onToggleAutoSymbols: () -> Unit,
     onToggleIphoneDrop: () -> Unit,
+    onToggleIphoneEmoji: () -> Unit,
     onToggleSimpleType: () -> Unit,
     onSelectGap: (GapOption) -> Unit,
     onToggleHaptic: () -> Unit,
     onAddShortcut: (String) -> Unit,
     onRemoveShortcut: (String) -> Unit,
+    onOpenAdminPanel: (() -> Unit)? = null,
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
     var testInput by remember { mutableStateOf("") }
     var sentHistory by remember { mutableStateOf<List<String>>(emptyList()) }
     var newShortcutText by remember { mutableStateOf("") }
+    var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    val isFloatingWindowRunning by FloatingTyperboardService.isRunning.collectAsState()
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        canDrawOverlays = Settings.canDrawOverlays(context)
+    }
 
     val plan = PlanType.fromDb(profile.plan)
     val selectedGap = GapOption.fromSeconds(settings.gapSeconds)
@@ -112,15 +128,31 @@ fun UnlockedHomeScreen(
             AFMirBrandHeader(
                 subtitle = "PRO UNLOCKED • ${plan.maxDevices} Mobile",
                 trailingContent = {
-                    IconButton(
-                        onClick = onLogout,
-                        modifier = Modifier.testTag("home_logout_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "Logout",
-                            tint = AlertRed
-                        )
+                    Row {
+                        if (onOpenAdminPanel != null &&
+                            profile.email.trim().equals("atequnar1@gmail.com", ignoreCase = true)
+                        ) {
+                            IconButton(
+                                onClick = onOpenAdminPanel,
+                                modifier = Modifier.testTag("home_open_admin_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AdminPanelSettings,
+                                    contentDescription = "Admin Panel",
+                                    tint = NeonGreen
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onLogout,
+                            modifier = Modifier.testTag("home_logout_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = "Logout",
+                                tint = AlertRed
+                            )
+                        }
                     }
                 }
             )
@@ -284,6 +316,100 @@ fun UnlockedHomeScreen(
                     }
                 }
 
+                // Floating Window Card (Overlay over Yalla, WhatsApp, TikTok, etc.)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CardCarbon)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Layers, contentDescription = null, tint = NeonGreen)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Floating Window (Overlay)",
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    Text(
+                        text = "Yalla, WhatsApp ya kisi bhi app ke upar chota floating control box kholne ke liye neeche button dabayein:",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+
+                    if (!canDrawOverlays) {
+                        Button(
+                            onClick = {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                ).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeonGreen,
+                                contentColor = DarkOnGreen
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("overlay_permission_btn")
+                        ) {
+                            Text(
+                                text = "Display Over Apps Permission Do",
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                if (isFloatingWindowRunning) {
+                                    FloatingTyperboardService.stop(context)
+                                } else {
+                                    FloatingTyperboardService.start(context)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isFloatingWindowRunning) DeepEmerald else NeonGreen,
+                                contentColor = if (isFloatingWindowRunning) NeonGreen else DarkOnGreen
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("floating_window_toggle_btn")
+                        ) {
+                            Text(
+                                text = if (isFloatingWindowRunning) {
+                                    "Floating Window Band Karo ✓"
+                                } else {
+                                    "Floating Window Chalu Karo"
+                                },
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+
                 // Live Test Playground right inside app
                 Column(
                     modifier = Modifier
@@ -407,10 +533,22 @@ fun UnlockedHomeScreen(
                         onCheckedChange = { onToggleAutoWords() }
                     )
                     SettingToggleRow(
+                        title = "AUTO SYMBOLS (SYM)",
+                        subtitle = "Koi bhi Symbol (@ # ! ✦ , .) tap karte hi khud Send ho jaye",
+                        checked = settings.autoSymbols,
+                        onCheckedChange = { onToggleAutoSymbols() }
+                    )
+                    SettingToggleRow(
                         title = "5. iPhone Drop (✦ Text ✦)",
                         subtitle = "Send is stylish format me jaye: ✦ Text ✦",
                         checked = settings.iphoneDrop,
                         onCheckedChange = { onToggleIphoneDrop() }
+                    )
+                    SettingToggleRow(
+                        title = "iPhone Emoji (✨ Quick Bar)",
+                        subtitle = "Keyboard me iPhone Emoji strip + ✨ Auto Send",
+                        checked = settings.iphoneEmoji,
+                        onCheckedChange = { onToggleIphoneEmoji() }
                     )
                     SettingToggleRow(
                         title = "6. SIMPLE TYPE",

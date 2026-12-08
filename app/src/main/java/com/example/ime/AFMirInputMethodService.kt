@@ -30,8 +30,8 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.data.local.SessionPreferences
 import com.example.data.model.GapOption
-import com.example.data.remote.SupabaseClient
 import com.example.data.repository.TyperboardRepository
+import com.example.overlay.FloatingTyperboardService
 import com.example.ui.theme.AFMirTyperboardTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,17 +59,29 @@ class AFMirInputMethodService :
     private lateinit var prefs: SessionPreferences
     private lateinit var repository: TyperboardRepository
 
+    private var cachedVibrator: Vibrator? = null
+    private var cachedImm: android.view.inputmethod.InputMethodManager? = null
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var autoDropJob: Job? = null
+    private val pendingAutoSendJobs = mutableListOf<Job>()
     private var bannerJob: Job? = null
     private var statusBannerState by mutableStateOf<String?>(null)
+    private var canSwitchImeState by mutableStateOf(true)
 
+    @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         prefs = SessionPreferences(applicationContext)
-        repository = TyperboardRepository(prefs, SupabaseClient())
+        repository = TyperboardRepository(applicationContext, prefs)
+
+        cachedImm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        cachedVibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            getSystemService(VIBRATOR_SERVICE) as? Vibrator
+        }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -92,15 +104,14 @@ class AFMirInputMethodService :
                 AFMirTyperboardTheme {
                     val isUnlocked by repository.isKeyboardUnlocked.collectAsState()
                     val settings by repository.keyboardSettings.collectAsState()
-                    val canSwitchIme = runCatching { shouldOfferSwitchingToNextInputMethod() }.getOrDefault(true)
 
                     AFMirImeKeyboardRoot(
                         isUnlocked = isUnlocked,
                         settings = settings,
                         statusBanner = statusBannerState,
-                        showSwitchImeKey = canSwitchIme,
-                        onOpenApp = { openMainApp() },
-                        onSwitchIme = { switchKeyboard() },
+                        showSwitchImeKey = canSwitchImeState,
+                        onOpenApp = ::openMainApp,
+                        onSwitchIme = ::switchKeyboard,
                         onToggleAutoDrop = {
                             hapticTick()
                             prefs.updateKeyboardSettings { current ->
@@ -113,15 +124,47 @@ class AFMirInputMethodService :
                         },
                         onToggleAutoNums = {
                             hapticTick()
-                            prefs.updateKeyboardSettings { it.copy(autoNums = !it.autoNums) }
+                            prefs.updateKeyboardSettings {
+                                val next = !it.autoNums
+                                it.copy(
+                                    autoNums = next,
+                                    autoDrop = if (next) true else it.autoDrop,
+                                    simpleType = if (next) false else it.simpleType
+                                )
+                            }
                         },
                         onToggleAutoAlpha = {
                             hapticTick()
-                            prefs.updateKeyboardSettings { it.copy(autoAlpha = !it.autoAlpha) }
+                            prefs.updateKeyboardSettings {
+                                val next = !it.autoAlpha
+                                it.copy(
+                                    autoAlpha = next,
+                                    autoDrop = if (next) true else it.autoDrop,
+                                    simpleType = if (next) false else it.simpleType
+                                )
+                            }
                         },
                         onToggleAutoWords = {
                             hapticTick()
-                            prefs.updateKeyboardSettings { it.copy(autoWords = !it.autoWords) }
+                            prefs.updateKeyboardSettings {
+                                val next = !it.autoWords
+                                it.copy(
+                                    autoWords = next,
+                                    autoDrop = if (next) true else it.autoDrop,
+                                    simpleType = if (next) false else it.simpleType
+                                )
+                            }
+                        },
+                        onToggleAutoSymbols = {
+                            hapticTick()
+                            prefs.updateKeyboardSettings {
+                                val next = !it.autoSymbols
+                                it.copy(
+                                    autoSymbols = next,
+                                    autoDrop = if (next) true else it.autoDrop,
+                                    simpleType = if (next) false else it.simpleType
+                                )
+                            }
                         },
                         onToggleIphoneDrop = {
                             hapticTick()
@@ -129,6 +172,18 @@ class AFMirInputMethodService :
                                 val next = !it.iphoneDrop
                                 it.copy(
                                     iphoneDrop = next,
+                                    autoDrop = if (next) true else it.autoDrop,
+                                    simpleType = if (next) false else it.simpleType
+                                )
+                            }
+                        },
+                        onToggleIphoneEmoji = {
+                            hapticTick()
+                            prefs.updateKeyboardSettings {
+                                val next = !it.iphoneEmoji
+                                it.copy(
+                                    iphoneEmoji = next,
+                                    autoDrop = if (next) true else it.autoDrop,
                                     simpleType = if (next) false else it.simpleType
                                 )
                             }
@@ -148,13 +203,14 @@ class AFMirInputMethodService :
                             prefs.updateKeyboardSettings { it.copy(gapSeconds = gap.seconds) }
                             showBanner("GAP: ${gap.label}")
                         },
-                        onShortcutClick = { shortcut -> handleShortcut(shortcut) },
-                        onRestartClick = { handleRestart() },
-                        onLogoutClick = { handleLogout() },
-                        onSendClick = { handleManualSend() },
-                        onCharKey = { ch -> handleCharInput(ch) },
-                        onBackspace = { handleBackspace() },
-                        onSpace = { handleSpaceInput() }
+                        onShortcutClick = ::handleShortcut,
+                        onEmojiKey = ::handleEmojiInput,
+                        onRestartClick = ::handleRestart,
+                        onLogoutClick = ::handleLogout,
+                        onSendClick = ::handleManualSend,
+                        onCharKey = ::handleCharInput,
+                        onBackspace = ::handleBackspace,
+                        onSpace = ::handleSpaceInput
                     )
                 }
             }
@@ -164,20 +220,25 @@ class AFMirInputMethodService :
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        // Verify latest Supabase PRO / Block / Device status in background
+        canSwitchImeState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { shouldOfferSwitchingToNextInputMethod() }.getOrDefault(true)
+        } else {
+            true
+        }
+        // Throttled background verification (at most once every 30s) so opening keyboard is instant
         serviceScope.launch {
-            repository.syncImeUnlockState()
+            repository.syncImeUnlockState(force = false)
         }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        autoDropJob?.cancel()
+        cancelPendingAutoSends()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         super.onFinishInputView(finishingInput)
     }
 
     override fun onDestroy() {
-        autoDropJob?.cancel()
+        cancelPendingAutoSends()
         bannerJob?.cancel()
         serviceScope.cancel()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -185,20 +246,23 @@ class AFMirInputMethodService :
         super.onDestroy()
     }
 
-    // ==================== INPUT & AUTO DROP ENGINE ====================
+    // ==================== INSTANT INPUT & AUTO DROP ENGINE ====================
 
     private fun handleCharInput(rawChar: String) {
-        if (!prefs.computeIsKeyboardUnlocked()) return
+        if (!repository.isKeyboardUnlocked.value) return
         val ic = currentInputConnection ?: return
-        hapticTick()
+        val settings = repository.keyboardSettings.value
+        if (settings.hapticEnabled) hapticTick()
 
-        val settings = prefs.readKeyboardSettings()
-        val isDigit = rawChar.length == 1 && rawChar[0].isDigit()
-        val isLetter = rawChar.length == 1 && rawChar[0].isLetter()
+        val firstChar = if (rawChar.length == 1) rawChar[0] else '\u0000'
+        val isDigit = firstChar in '0'..'9'
+        val isLetter = firstChar.isLetter()
+        val isSymbol = rawChar.isNotBlank() && !isDigit && !isLetter && !firstChar.isWhitespace()
 
         val shouldAutoSend = !settings.simpleType && settings.autoDrop && (
             (isDigit && settings.autoNums) ||
-                (isLetter && settings.autoAlpha)
+                (isLetter && settings.autoAlpha) ||
+                (isSymbol && settings.autoSymbols)
             )
 
         if (!shouldAutoSend) {
@@ -207,30 +271,44 @@ class AFMirInputMethodService :
         }
 
         val textToCommit = if (settings.iphoneDrop) {
-            formatIphoneStyle(rawChar)
+            formatIphoneStyle(rawChar, settings.iphoneEmoji)
         } else {
             rawChar
         }
 
         ic.commitText(textToCommit, 1)
-        scheduleSend(GapOption.fromSeconds(settings.gapSeconds).delayMs)
+        scheduleAutoSend(GapOption.fromSeconds(settings.gapSeconds).delayMs)
+    }
+
+    private fun handleEmojiInput(emoji: String) {
+        if (!repository.isKeyboardUnlocked.value) return
+        val ic = currentInputConnection ?: return
+        val settings = repository.keyboardSettings.value
+        if (settings.hapticEnabled) hapticTick()
+
+        ic.commitText(emoji, 1)
+        if (!settings.simpleType && settings.autoDrop && settings.iphoneEmoji) {
+            scheduleAutoSend(GapOption.fromSeconds(settings.gapSeconds).delayMs)
+        }
     }
 
     private fun handleSpaceInput() {
-        if (!prefs.computeIsKeyboardUnlocked()) return
+        if (!repository.isKeyboardUnlocked.value) return
         val ic = currentInputConnection ?: return
-        hapticTick()
+        val settings = repository.keyboardSettings.value
+        if (settings.hapticEnabled) hapticTick()
 
-        val settings = prefs.readKeyboardSettings()
         if (!settings.simpleType && settings.autoDrop && settings.autoWords) {
             val beforeCursor = ic.getTextBeforeCursor(600, 0)?.toString().orEmpty()
             val trimmed = beforeCursor.trim()
             if (trimmed.isNotEmpty()) {
                 if (settings.iphoneDrop && !isAlreadyIphoneStyled(trimmed)) {
+                    ic.beginBatchEdit()
                     ic.deleteSurroundingText(beforeCursor.length, 0)
-                    ic.commitText(formatIphoneStyle(trimmed), 1)
+                    ic.commitText(formatIphoneStyle(trimmed, settings.iphoneEmoji), 1)
+                    ic.endBatchEdit()
                 }
-                scheduleSend(GapOption.fromSeconds(settings.gapSeconds).delayMs)
+                scheduleAutoSend(GapOption.fromSeconds(settings.gapSeconds).delayMs)
                 return
             }
         }
@@ -239,46 +317,48 @@ class AFMirInputMethodService :
     }
 
     private fun handleManualSend() {
-        if (!prefs.computeIsKeyboardUnlocked()) return
+        if (!repository.isKeyboardUnlocked.value) return
         val ic = currentInputConnection ?: return
-        hapticTick()
-        autoDropJob?.cancel()
+        val settings = repository.keyboardSettings.value
+        if (settings.hapticEnabled) hapticTick()
+        cancelPendingAutoSends()
 
-        val settings = prefs.readKeyboardSettings()
         if (!settings.simpleType && settings.iphoneDrop) {
             val beforeCursor = ic.getTextBeforeCursor(1000, 0)?.toString().orEmpty()
             val trimmed = beforeCursor.trim()
             if (trimmed.isNotEmpty() && !isAlreadyIphoneStyled(trimmed)) {
+                ic.beginBatchEdit()
                 ic.deleteSurroundingText(beforeCursor.length, 0)
-                ic.commitText(formatIphoneStyle(trimmed), 1)
+                ic.commitText(formatIphoneStyle(trimmed, settings.iphoneEmoji), 1)
+                ic.endBatchEdit()
             }
         }
         performSendAction(ic, currentInputEditorInfo)
     }
 
     private fun handleShortcut(shortcutText: String) {
-        if (!prefs.computeIsKeyboardUnlocked()) return
+        if (!repository.isKeyboardUnlocked.value) return
         val ic = currentInputConnection ?: return
-        hapticTick()
+        val settings = repository.keyboardSettings.value
+        if (settings.hapticEnabled) hapticTick()
 
-        val settings = prefs.readKeyboardSettings()
         val textToCommit = if (!settings.simpleType && settings.iphoneDrop && !isAlreadyIphoneStyled(shortcutText)) {
-            formatIphoneStyle(shortcutText)
+            formatIphoneStyle(shortcutText, settings.iphoneEmoji)
         } else {
             shortcutText
         }
 
         ic.commitText(textToCommit, 1)
         if (!settings.simpleType && settings.autoDrop) {
-            scheduleSend(GapOption.fromSeconds(settings.gapSeconds).delayMs)
+            scheduleAutoSend(GapOption.fromSeconds(settings.gapSeconds).delayMs)
         }
     }
 
     private fun handleBackspace() {
-        if (!prefs.computeIsKeyboardUnlocked()) return
+        if (!repository.isKeyboardUnlocked.value) return
         val ic = currentInputConnection ?: return
-        hapticTick()
-        autoDropJob?.cancel()
+        if (repository.keyboardSettings.value.hapticEnabled) hapticTick()
+        cancelPendingAutoSends()
 
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
@@ -290,30 +370,40 @@ class AFMirInputMethodService :
 
     private fun handleRestart() {
         hapticTick()
-        autoDropJob?.cancel()
+        cancelPendingAutoSends()
         currentInputConnection?.finishComposingText()
         showBanner("Keyboard Restarted ✓")
         serviceScope.launch {
-            repository.syncImeUnlockState()
+            repository.syncImeUnlockState(force = true)
         }
     }
 
     private fun handleLogout() {
         hapticTick()
-        autoDropJob?.cancel()
+        cancelPendingAutoSends()
+        FloatingTyperboardService.stop(applicationContext)
         serviceScope.launch {
             repository.logout()
             showBanner("Logged Out • Device Freed")
         }
     }
 
-    private fun scheduleSend(delayMs: Long) {
-        autoDropJob?.cancel()
-        autoDropJob = serviceScope.launch {
+    private fun scheduleAutoSend(delayMs: Long) {
+        val job = serviceScope.launch {
             delay(delayMs.coerceAtLeast(30L))
             val ic = currentInputConnection ?: return@launch
             performSendAction(ic, currentInputEditorInfo)
         }
+        pendingAutoSendJobs.add(job)
+        job.invokeOnCompletion {
+            pendingAutoSendJobs.remove(job)
+        }
+    }
+
+    private fun cancelPendingAutoSends() {
+        if (pendingAutoSendJobs.isEmpty()) return
+        pendingAutoSendJobs.forEach { it.cancel() }
+        pendingAutoSendJobs.clear()
     }
 
     private fun performSendAction(ic: InputConnection, editorInfo: EditorInfo?) {
@@ -331,18 +421,24 @@ class AFMirInputMethodService :
         }
     }
 
-    private fun formatIphoneStyle(text: String): String = "✦ ${text.trim()} ✦"
+    private fun formatIphoneStyle(text: String, useEmojiAccent: Boolean = false): String {
+        val clean = text.trim()
+        return if (useEmojiAccent) "✨ $clean ✨" else "✦ $clean ✦"
+    }
 
     private fun isAlreadyIphoneStyled(text: String): Boolean {
         val t = text.trim()
-        return t.startsWith("✦") && t.endsWith("✦") && t.length >= 2
+        return ((t.startsWith("✦") && t.endsWith("✦")) || (t.startsWith("✨") && t.endsWith("✨"))) && t.length >= 2
     }
 
     private fun switchKeyboard() {
-        val switched = runCatching { switchToNextInputMethod(false) }.getOrDefault(false)
+        val switched = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { switchToNextInputMethod(false) }.getOrDefault(false)
+        } else {
+            false
+        }
         if (!switched) {
-            val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            imm?.showInputMethodPicker()
+            cachedImm?.showInputMethodPicker()
         }
     }
 
@@ -357,27 +453,19 @@ class AFMirInputMethodService :
         bannerJob?.cancel()
         statusBannerState = message
         bannerJob = serviceScope.launch {
-            delay(1500L)
+            delay(1200L)
             statusBannerState = null
         }
     }
 
     @Suppress("DEPRECATION")
     private fun hapticTick() {
-        if (!prefs.readKeyboardSettings().hapticEnabled) return
+        val vib = cachedVibrator ?: return
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator?.vibrate(
-                    VibrationEffect.createOneShot(14L, VibrationEffect.DEFAULT_AMPLITUDE)
-                )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib.vibrate(VibrationEffect.createOneShot(10L, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
-                val v = getSystemService(VIBRATOR_SERVICE) as? Vibrator
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v?.vibrate(VibrationEffect.createOneShot(14L, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    v?.vibrate(14L)
-                }
+                vib.vibrate(10L)
             }
         }
     }

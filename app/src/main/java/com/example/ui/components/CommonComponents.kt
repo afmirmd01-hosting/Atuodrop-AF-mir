@@ -23,22 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +40,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -63,9 +53,10 @@ import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SpaceGroteskFont
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.WarningAmber
-import com.example.ui.theme.WarningAmberContainer
 import com.example.ui.theme.WhatsAppGreen
+import com.google.firebase.Timestamp
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @Composable
 fun AFMirBrandHeader(
@@ -176,40 +167,9 @@ fun openWhatsApp(context: Context) {
     }
 }
 
-@Composable
-fun SupabaseConfigWarningBanner(isConfigured: Boolean) {
-    if (isConfigured) return
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(WarningAmberContainer)
-            .border(1.dp, WarningAmber.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Warning,
-            contentDescription = "Config Warning",
-            tint = WarningAmber,
-            modifier = Modifier.size(20.dp)
-        )
-        Column {
-            Text(
-                text = "Supabase Secrets Set Karein",
-                color = WarningAmber,
-                fontFamily = SpaceGroteskFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
-            Text(
-                text = "AI Studio Secrets panel me SUPABASE_URL aur SUPABASE_PUBLISHABLE_KEY add karein.",
-                color = TextPrimary,
-                fontSize = 12.sp
-            )
-        }
-    }
+fun formatFirestoreTimestamp(timestamp: Timestamp?): String {
+    val date = timestamp?.toDate() ?: return "Just now"
+    return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(date)
 }
 
 @Composable
@@ -243,54 +203,6 @@ fun AFMirTextField(
         modifier = modifier
             .fillMaxWidth()
             .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier)
-    )
-}
-
-@Composable
-fun PasswordFieldWithEye(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    testTag: String = "password_input",
-    eyeTestTag: String = "password_eye_button"
-) {
-    var visible by remember { mutableStateOf(false) }
-
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        trailingIcon = {
-            IconButton(
-                onClick = { visible = !visible },
-                modifier = Modifier.testTag(eyeTestTag)
-            ) {
-                Icon(
-                    imageVector = if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    contentDescription = if (visible) "Password Chupao" else "Password Dikhao",
-                    tint = if (visible) NeonGreen else TextSecondary
-                )
-            }
-        },
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = NeonGreen,
-            unfocusedBorderColor = BorderSubtle,
-            focusedLabelColor = NeonGreen,
-            unfocusedLabelColor = TextSecondary,
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            cursorColor = NeonGreen,
-            focusedContainerColor = CardCarbon,
-            unfocusedContainerColor = CardCarbon
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag(testTag)
     )
 }
 

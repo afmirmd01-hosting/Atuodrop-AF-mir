@@ -1,0 +1,169 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'atequnar1@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             data.displayName is string && data.displayName.size() <= 100 &&
+             data.pro is bool &&
+             data.blocked is bool &&
+             data.admin is bool &&
+             data.plan is string && data.plan in ['NONE', '1_MOBILE', '4_MOBILE'] &&
+             data.maxDevices is int && data.maxDevices in [1, 4] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPayment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 254 &&
+             data.plan is string && data.plan in ['1_MOBILE', '4_MOBILE'] &&
+             data.amount is int &&
+             ((data.plan == '1_MOBILE' && data.amount == 1500) || (data.plan == '4_MOBILE' && data.amount == 5000)) &&
+             data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 30 &&
+             data.senderNumber is string && data.senderNumber.size() >= 7 && data.senderNumber.size() <= 25 &&
+             data.trxId is string && data.trxId.size() >= 4 && data.trxId.size() <= 64 &&
+             (!('screenshotBase64' in data) || (data.screenshotBase64 is string && data.screenshotBase64.size() <= 280000)) &&
+             data.status is string && data.status in ['pending', 'approved', 'rejected'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDevice(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.deviceId is string && data.deviceId.size() >= 4 && data.deviceId.size() <= 128 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 100 &&
+             data.slot is int && data.slot >= 0 && data.slot < 4 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'pro', 'blocked', 'admin', 'plan', 'maxDevices', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'pro', 'blocked', 'admin', 'plan', 'maxDevices', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().pro == false &&
+                       incoming().blocked == false &&
+                       incoming().admin == false &&
+                       incoming().plan == 'NONE' &&
+                       incoming().maxDevices == 1;
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['pro', 'blocked', 'admin', 'plan', 'maxDevices', 'displayName', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() &&
+                    (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       incoming().keys().hasAll(['userId', 'userEmail', 'plan', 'amount', 'paymentMethod', 'senderNumber', 'trxId', 'screenshotBase64', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userEmail', 'plan', 'amount', 'paymentMethod', 'senderNumber', 'trxId', 'screenshotBase64', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidPayment(incoming()) &&
+                       incoming().screenshotBase64 is string &&
+                       incoming().screenshotBase64.size() >= 50 &&
+                       incoming().screenshotBase64.size() <= 280000 &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending';
+
+      allow update: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isAdmin() &&
+                       existing().status == 'pending' &&
+                       incoming().status in ['approved', 'rejected'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    match /devices/{deviceDocId} {
+      allow get: if isValidId(deviceDocId) && isSignedIn() &&
+                    (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(deviceDocId) &&
+                       incoming().keys().hasAll(['userId', 'deviceId', 'deviceName', 'slot', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'deviceId', 'deviceName', 'slot', 'createdAt', 'updatedAt']) &&
+                       isValidDevice(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       deviceDocId == request.auth.uid + '_slot_' + string(incoming().slot) &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pro == true &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == false &&
+                       incoming().slot < get(/databases/$(database)/documents/users/$(request.auth.uid)).data.maxDevices;
+
+      allow update: if isSignedIn() &&
+                       isValidId(deviceDocId) &&
+                       isValidDevice(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().slot == existing().slot &&
+                       incoming().deviceId == existing().deviceId &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().userId == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'updatedAt']);
+
+      allow delete: if isValidId(deviceDocId) && isSignedIn() &&
+                       (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}

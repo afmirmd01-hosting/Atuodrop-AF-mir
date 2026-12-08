@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,9 +31,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
@@ -47,10 +54,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +69,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.PaymentDto
 import com.example.data.model.PlanType
 import com.example.data.model.UserProfileDto
+import com.example.util.decodeBase64ToImageBitmap
+import com.example.util.encodeScreenshotToBase64
+import kotlinx.coroutines.launch
 import com.example.ui.components.AFMirBrandHeader
 import com.example.ui.components.AFMirTextField
 import com.example.ui.components.ErrorBanner
@@ -87,14 +99,41 @@ fun PaymentLockScreen(
     profile: UserProfileDto,
     latestPayment: PaymentDto?,
     uiState: UiFeedbackState,
-    onSubmitPayment: (PlanType, String, String) -> Unit,
+    onSubmitPayment: (PlanType, String, String, String) -> Unit,
     onRefreshStatus: () -> Unit,
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedPlan by remember { mutableStateOf(PlanType.ONE_MOBILE) }
     var senderNumber by remember { mutableStateOf("") }
     var trxId by remember { mutableStateOf("") }
+    var screenshotBase64 by remember { mutableStateOf("") }
+    var screenshotProcessing by remember { mutableStateOf(false) }
+    var screenshotError by remember { mutableStateOf<String?>(null) }
+
+    val screenshotPreview = remember(screenshotBase64) {
+        decodeBase64ToImageBitmap(screenshotBase64)
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        screenshotError = null
+        screenshotProcessing = true
+        scope.launch {
+            encodeScreenshotToBase64(context, uri)
+                .onSuccess { encoded ->
+                    screenshotBase64 = encoded
+                    screenshotProcessing = false
+                }
+                .onFailure { err ->
+                    screenshotProcessing = false
+                    screenshotError = err.message ?: "Screenshot select karne me masla aaya"
+                }
+        }
+    }
 
     val activePayment = uiState.latestSubmittedPayment ?: latestPayment
 
@@ -202,6 +241,21 @@ fun PaymentLockScreen(
                             color = TextPrimary,
                             fontSize = 12.sp
                         )
+                        val pendingShot = remember(activePayment.screenshotBase64) {
+                            decodeBase64ToImageBitmap(activePayment.screenshotBase64)
+                        }
+                        if (pendingShot != null) {
+                            Image(
+                                bitmap = pendingShot,
+                                contentDescription = "Submitted Payment Screenshot",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                            )
+                        }
                         OutlinedButton(
                             onClick = onRefreshStatus,
                             enabled = !uiState.isLoading,
@@ -376,12 +430,122 @@ fun PaymentLockScreen(
                         testTag = "payment_trx_id_input"
                     )
 
-                    ErrorBanner(uiState.errorMessage)
+                    // Payment Screenshot Picker & Preview
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ElevatedCarbon)
+                            .border(
+                                1.dp,
+                                if (screenshotPreview != null) NeonGreen.copy(alpha = 0.6f) else BorderSubtle,
+                                RoundedCornerShape(14.dp)
+                            )
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (screenshotPreview != null) Icons.Filled.CheckCircle else Icons.Filled.Image,
+                                    contentDescription = null,
+                                    tint = if (screenshotPreview != null) NeonGreen else TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (screenshotPreview != null) "Screenshot Attached ✓" else "Payment Screenshot (Zaroori)",
+                                    color = if (screenshotPreview != null) NeonGreen else TextPrimary,
+                                    fontFamily = SpaceGroteskFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            if (screenshotPreview != null) {
+                                IconButton(
+                                    onClick = { screenshotBase64 = "" },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("payment_remove_screenshot_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Remove Screenshot",
+                                        tint = AlertRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (screenshotPreview != null) {
+                            Image(
+                                bitmap = screenshotPreview,
+                                contentDescription = "Selected Payment Screenshot",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(170.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, NeonGreen.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            },
+                            enabled = !screenshotProcessing && !uiState.isLoading,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("payment_pick_screenshot_btn")
+                        ) {
+                            if (screenshotProcessing) {
+                                CircularProgressIndicator(color = NeonGreen, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Screenshot tayar ho raha hai...", color = NeonGreen, fontSize = 13.sp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    tint = NeonGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (screenshotPreview != null) "Screenshot Badlein" else "Gallery Se Screenshot Lagayein",
+                                    color = NeonGreen,
+                                    fontFamily = SpaceGroteskFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+
+                    ErrorBanner(screenshotError ?: uiState.errorMessage)
                     SuccessBanner(uiState.successMessage)
 
                     Button(
-                        onClick = { onSubmitPayment(selectedPlan, senderNumber, trxId) },
-                        enabled = !uiState.isLoading,
+                        onClick = {
+                            if (screenshotBase64.isBlank()) {
+                                screenshotError = "Pehle JazzCash payment ka screenshot gallery se select karein"
+                            } else {
+                                screenshotError = null
+                                onSubmitPayment(selectedPlan, senderNumber, trxId, screenshotBase64)
+                            }
+                        },
+                        enabled = !uiState.isLoading && !screenshotProcessing,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NeonGreen,
                             contentColor = DarkOnGreen
