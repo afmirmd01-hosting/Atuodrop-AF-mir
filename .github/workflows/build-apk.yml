@@ -67,6 +67,9 @@ jobs:
         run: |
           rm -f .env
           touch .env
+          if [ ! -f app/google-services.json ]; then
+            echo "::warning::app/google-services.json is missing from the repository. Upload app/google-services.json for Firebase Auth/Firestore/AI to work at runtime."
+          fi
 
       - name: Build Android APK
         shell: bash
